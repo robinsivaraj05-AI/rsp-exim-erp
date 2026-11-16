@@ -1,0 +1,20 @@
+{
+  "name": "rsp-exim-erp",
+  "version": "1.0.0",
+  "description": "RSP EXIM - Integrated Business Management ERP System",
+  "scripts": {
+    "setup": "npm install && cd backend && npm install && cd ../frontend && npm install",
+    "migrate": "cd backend && npm run migrate",
+    "start:backend": "cd backend && npm start",
+    "start:frontend": "cd frontend && npm start",
+    "dev:backend": "cd backend && npm run dev",
+    "dev:frontend": "cd frontend && npm start",
+    "build:frontend": "cd frontend && npm run build",
+    "docker:up": "docker-compose up --build",
+    "docker:down": "docker-compose down",
+    "docker:logs": "docker-compose logs -f"
+  },
+  "keywords": ["erp", "rsp-exim", "business-management"],
+  "author": "RSP EXIM",
+  "license": "UNLICENSED"
+}

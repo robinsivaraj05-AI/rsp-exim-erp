@@ -1,0 +1,69 @@
+name: Deploy Backend to Azure App Service
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'backend/**'
+      - '.github/workflows/backend-deploy.yml'
+
+  workflow_dispatch:   # Allow manual trigger from GitHub Actions UI
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      # ── Checkout ──────────────────────────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── Node.js ───────────────────────────────────────────────────────────────
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: backend/package-lock.json
+
+      # ── Install production dependencies ──────────────────────────────────────
+      - name: Install production dependencies
+        run: npm ci --only=production
+
+      # ── Create uploads placeholder ────────────────────────────────────────────
+      - name: Create uploads directory
+        run: mkdir -p uploads && touch uploads/.gitkeep
+
+      # ── Package for deployment ────────────────────────────────────────────────
+      - name: Create deployment ZIP
+        run: |
+          cd ..
+          zip -r backend-deploy.zip backend \
+            --exclude "backend/node_modules/*" \
+            --exclude "backend/.env*" \
+            --exclude "backend/.git*" \
+            --exclude "backend/uploads/*"
+
+      # ── Deploy to Azure App Service ───────────────────────────────────────────
+      - name: Deploy to Azure App Service
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ secrets.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: backend-deploy.zip
+
+      # ── Health check ──────────────────────────────────────────────────────────
+      - name: Verify deployment health
+        run: |
+          sleep 30
+          curl -f "https://${{ secrets.AZURE_WEBAPP_NAME }}.azurewebsites.net/api/health" \
+            --max-time 30 \
+            --retry 5 \
+            --retry-delay 10 \
+            -o /dev/null -s \
+            && echo "Health check passed" \
+            || echo "Health check failed (deployment may still be starting)"

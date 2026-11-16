@@ -1,0 +1,12 @@
+const express = require('express');
+const router = express.Router();
+const { authenticate, authorize } = require('../middleware/auth');
+const ctrl = require('../controllers/logisticsController');
+router.use(authenticate);
+router.get('/dashboard',           authorize('LOG_IMP', 'can_view'),    ctrl.getShipmentDashboard);
+router.get('/shipping-lines',      authorize('LOG_IMP', 'can_view'),    ctrl.getShippingLines);
+router.get('/shipments',           authorize('LOG_IMP', 'can_view'),    ctrl.getShipments);
+router.get('/shipments/:id',       authorize('LOG_IMP', 'can_view'),    ctrl.getShipmentById);
+router.post('/shipments',          authorize('LOG_IMP', 'can_create'),  ctrl.createShipment);
+router.patch('/shipments/:id/status', authorize('LOG_IMP', 'can_edit'), ctrl.updateShipmentStatus);
+module.exports = router;

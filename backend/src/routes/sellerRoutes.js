@@ -1,0 +1,12 @@
+const express = require('express');
+const router = express.Router();
+const { authenticate, authorize } = require('../middleware/auth');
+const ctrl = require('../controllers/sellerController');
+router.use(authenticate);
+router.get('/dashboard',         authorize('SELLER', 'can_view'),        ctrl.getSellerDashboard);
+router.get('/',                  authorize('SELLER', 'can_view'),        ctrl.getSellers);
+router.post('/',                 authorize('SELLER', 'can_create'),      ctrl.createSeller);
+router.put('/:id',               authorize('SELLER', 'can_edit'),        ctrl.updateSeller);
+router.get('/sales',             authorize('SELLER', 'can_view'),        ctrl.getSellerSales);
+router.post('/sales',            authorize('SELLER', 'can_create'),      ctrl.recordSellerSale);
+module.exports = router;

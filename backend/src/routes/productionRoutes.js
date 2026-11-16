@@ -1,0 +1,13 @@
+const express = require('express');
+const router = express.Router();
+const { authenticate, authorize } = require('../middleware/auth');
+const ctrl = require('../controllers/productionController');
+router.use(authenticate);
+router.get('/dashboard',               authorize('PROD_ORD', 'can_view'),    ctrl.getProductionDashboard);
+router.get('/bom',                     authorize('PROD_BOM', 'can_view'),    ctrl.getBOMs);
+router.get('/bom/:id',                 authorize('PROD_BOM', 'can_view'),    ctrl.getBOMById);
+router.post('/bom',                    authorize('PROD_BOM', 'can_create'),  ctrl.createBOM);
+router.get('/orders',                  authorize('PROD_ORD', 'can_view'),    ctrl.getProductionOrders);
+router.post('/orders',                 authorize('PROD_ORD', 'can_create'),  ctrl.createProductionOrder);
+router.patch('/orders/:id/status',     authorize('PROD_ORD', 'can_edit'),    ctrl.updateProductionStatus);
+module.exports = router;
