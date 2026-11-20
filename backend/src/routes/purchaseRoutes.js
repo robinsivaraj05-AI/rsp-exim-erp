@@ -22,7 +22,7 @@ router.get('/requests',              authorize('PURCHASE_REQ', 'can_view'),    c
 router.post('/requests',             authorize('PURCHASE_REQ', 'can_create'),  ctrl.createPurchaseRequest);
 router.get('/requests/:id',          authorize('PURCHASE_REQ', 'can_view'),    ctrl.getPurchaseRequestById);
 router.put('/requests/:id',          authorize('PURCHASE_REQ', 'can_edit'),    ctrl.updatePurchaseRequest);
-router.delete('/requests/:id',       authorize('PURCHASE_REQ', 'can_edit'),    ctrl.deletePurchaseRequest);
+router.delete('/requests/:id',       authorize('PURCHASE_REQ', 'can_delete'),  ctrl.deletePurchaseRequest);
 router.patch('/requests/:id/action',      authorize('PURCHASE_REQ', 'can_approve'), ctrl.approvePurchaseRequest);
 router.post('/requests/:id/convert-to-po', authorize('PURCHASE_ORDER', 'can_create'), ctrl.createPOFromPR);
 
@@ -31,7 +31,7 @@ router.get('/orders',                   authorize('PURCHASE_ORDER', 'can_view'),
 router.get('/orders/:id',               authorize('PURCHASE_ORDER', 'can_view'),    ctrl.getPurchaseOrderById);
 router.post('/orders',                  authorize('PURCHASE_ORDER', 'can_create'),  ctrl.createPurchaseOrder);
 router.put('/orders/:id',               authorize('PURCHASE_ORDER', 'can_edit'),    ctrl.updatePurchaseOrder);
-router.delete('/orders/:id',            authorize('PURCHASE_ORDER', 'can_edit'),    ctrl.deletePurchaseOrder);
+router.delete('/orders/:id',            authorize('PURCHASE_ORDER', 'can_delete'),  ctrl.deletePurchaseOrder);
 router.patch('/orders/:id/action',      authorize('PURCHASE_ORDER', 'can_approve'), ctrl.approvePurchaseOrder);
 router.get('/orders/:poId/lines',            authorize('PURCHASE_ORDER', 'can_view'),    ctrl.getPOLines);
 router.get('/orders/:id/receipt-summary',    authorize('PURCHASE_ORDER', 'can_view'),    ctrl.getPOReceiptSummary);
@@ -41,7 +41,7 @@ router.get('/grn',               authorize('GOODS_RECEIPT', 'can_view'),   ctrl.
 router.post('/grn',              authorize('GOODS_RECEIPT', 'can_create'), ctrl.createGRN);
 router.get('/grn/:id',           authorize('GOODS_RECEIPT', 'can_view'),   ctrl.getGRNById);
 router.patch('/grn/:id/items',   authorize('GOODS_RECEIPT', 'can_edit'),   ctrl.updateGRNItems);
-router.delete('/grn/:id',        authorize('GOODS_RECEIPT', 'can_edit'),   ctrl.deleteGRN);
+router.delete('/grn/:id',        authorize('GOODS_RECEIPT', 'can_delete'), ctrl.deleteGRN);
 
 // RFQ
 router.get('/rfq',                authorize('PUR_REQ', 'can_view'),    ctrl.getRFQs);

@@ -21,6 +21,7 @@ const sellerRoutes = require('./routes/sellerRoutes');
 const managementRoutes = require('./routes/managementRoutes');
 const orgChartRoutes   = require('./routes/orgChartRoutes');
 const projectRoutes    = require('./routes/projectRoutes');
+const searchRoutes     = require('./routes/searchRoutes');
 
 const app = express();
 
@@ -108,6 +109,7 @@ app.use('/api/sellers', sellerRoutes);
 app.use('/api/management', managementRoutes);
 app.use('/api/org-chart',  orgChartRoutes);
 app.use('/api/projects',   projectRoutes);
+app.use('/api/search',     searchRoutes);
 
 // Health check
 app.get('/api/health', (req, res) => {

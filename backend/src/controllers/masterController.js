@@ -144,6 +144,7 @@ const getAuditLogs = async (req, res) => {
   let where = ['1=1'];
   let params = [];
   if (module) { where.push('module = ?'); params.push(module); }
+  if (req.query.record_id) { where.push('record_id = ?'); params.push(req.query.record_id); }
   if (action) { where.push('action = ?'); params.push(action); }
   if (user_id) { where.push('user_id = ?'); params.push(user_id); }
   if (from_date) { where.push('created_at >= ?'); params.push(from_date); }
@@ -153,7 +154,10 @@ const getAuditLogs = async (req, res) => {
   try {
     const [[{ total }]] = await pool.query(`SELECT COUNT(*) as total FROM audit_logs WHERE ${whereStr}`, params);
     const [logs] = await pool.query(
-      `SELECT * FROM audit_logs WHERE ${whereStr} ORDER BY created_at DESC LIMIT ? OFFSET ?`,
+      `SELECT al.*, CONCAT(u.first_name,' ',u.last_name) AS user_name, u.email AS user_email
+       FROM audit_logs al
+       LEFT JOIN users u ON u.id = al.user_id
+       WHERE ${whereStr} ORDER BY al.created_at DESC LIMIT ? OFFSET ?`,
       [...params, parseInt(limit), offset]
     );
     return successResponse(res, { logs, pagination: { total, page: parseInt(page), limit: parseInt(limit), totalPages: Math.ceil(total / limit) } });

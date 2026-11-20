@@ -970,17 +970,23 @@ exports.getRFQs = async (req, res) => {
     const { search = '', status = '', page = 1, limit = 20 } = req.query;
     const offset = (parseInt(page) - 1) * parseInt(limit);
     let where = [], params = [];
-    if (search) { where.push('r.rfq_number LIKE ?'); params.push(`%${search}%`); }
+    if (search) { where.push('(r.rfq_number LIKE ? OR r.notes LIKE ?)'); params.push(`%${search}%`, `%${search}%`); }
     if (status) { where.push('r.status = ?'); params.push(status); }
     const whereClause = where.length ? 'WHERE ' + where.join(' AND ') : '';
     const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM rfqs r ${whereClause}`, params);
     const [rows] = await pool.query(
       `SELECT r.*, CONCAT(u.first_name, ' ', u.last_name) AS created_by_name,
               COUNT(DISTINCT rl.id) AS line_count,
-              COUNT(DISTINCT rs.supplier_id) AS supplier_count
-       FROM rfqs r LEFT JOIN users u ON u.id = r.created_by
+              COUNT(DISTINCT rs.supplier_id) AS supplier_count,
+              SUM(rl.estimated_price * rl.quantity) AS total_budget,
+              pr.request_number AS pr_number,
+              GROUP_CONCAT(DISTINCT s.company_name ORDER BY s.company_name SEPARATOR ', ') AS supplier_names
+       FROM rfqs r
+       LEFT JOIN users u ON u.id = r.created_by
        LEFT JOIN rfq_lines rl ON rl.rfq_id = r.id
        LEFT JOIN rfq_suppliers rs ON rs.rfq_id = r.id
+       LEFT JOIN purchase_requests pr ON pr.id = r.request_id
+       LEFT JOIN suppliers s ON s.id = rs.supplier_id
        ${whereClause} GROUP BY r.id ORDER BY r.created_at DESC LIMIT ? OFFSET ?`,
       [...params, parseInt(limit), offset]
     );
@@ -1003,17 +1009,17 @@ exports.createRFQ = async (req, res) => {
   try {
     await conn.beginTransaction();
     const rfq_number = await generateDocNumber(conn, 'RFQ');
-    const { rfq_date, valid_until, request_id, currency_code = 'AED', notes, lines = [], supplier_ids = [] } = req.body;
+    const { rfq_date, valid_until, request_id, currency_code = 'AED', notes, raised_by, lines = [], supplier_ids = [] } = req.body;
     if (!lines.length) return res.status(400).json(errorResponse('At least one line item is required'));
     const [result] = await conn.query(
-      `INSERT INTO rfqs (rfq_number, rfq_date, valid_until, request_id, currency_code, notes, created_by) VALUES (?,?,?,?,?,?,?)`,
-      [rfq_number, rfq_date, valid_until || null, request_id || null, currency_code, notes, req.user.id]
+      `INSERT INTO rfqs (rfq_number, rfq_date, valid_until, request_id, currency_code, notes, raised_by, created_by) VALUES (?,?,?,?,?,?,?,?)`,
+      [rfq_number, rfq_date, valid_until || null, request_id || null, currency_code, notes, raised_by || null, req.user.id]
     );
     const rfqId = result.insertId;
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
-      await conn.query(`INSERT INTO rfq_lines (rfq_id, line_no, item_description, item_code, quantity, unit_id, notes) VALUES (?,?,?,?,?,?,?)`,
-        [rfqId, i + 1, l.item_description, l.item_code || null, l.quantity, l.unit_id || null, l.technical_specs || l.notes || null]);
+      await conn.query(`INSERT INTO rfq_lines (rfq_id, line_no, item_description, item_code, quantity, estimated_price, unit_id, notes) VALUES (?,?,?,?,?,?,?,?)`,
+        [rfqId, i + 1, l.item_description, l.item_code || null, l.quantity, l.estimated_price ? parseFloat(l.estimated_price) : null, l.unit_id || null, l.technical_specs || l.notes || null]);
     }
     for (const sid of supplier_ids) {
       await conn.query('INSERT INTO rfq_suppliers (rfq_id, supplier_id) VALUES (?,?)', [rfqId, sid]);
@@ -1126,20 +1132,20 @@ exports.updateRFQ = async (req, res) => {
     if (!rfq) return res.status(404).json(errorResponse('RFQ not found'));
     if (rfq.status !== 'draft') return res.status(400).json(errorResponse('Only draft RFQs can be edited'));
 
-    const { rfq_date, valid_until, currency_code = 'AED', notes, lines = [], supplier_ids = [] } = req.body;
+    const { rfq_date, valid_until, currency_code = 'AED', notes, raised_by, lines = [], supplier_ids = [] } = req.body;
     if (!lines.length) return res.status(400).json(errorResponse('At least one line item is required'));
 
     await conn.query(
-      'UPDATE rfqs SET rfq_date=?, valid_until=?, currency_code=?, notes=? WHERE id=?',
-      [rfq_date, valid_until || null, currency_code, notes, req.params.id]
+      'UPDATE rfqs SET rfq_date=?, valid_until=?, currency_code=?, notes=?, raised_by=? WHERE id=?',
+      [rfq_date, valid_until || null, currency_code, notes, raised_by || null, req.params.id]
     );
 
     await conn.query('DELETE FROM rfq_lines WHERE rfq_id=?', [req.params.id]);
     for (let i = 0; i < lines.length; i++) {
       const l = lines[i];
       await conn.query(
-        `INSERT INTO rfq_lines (rfq_id, line_no, item_description, item_code, quantity, unit_id, notes) VALUES (?,?,?,?,?,?,?)`,
-        [req.params.id, i + 1, l.item_description, l.item_code || null, l.quantity, l.unit_id || null, l.technical_specs || l.notes || null]
+        `INSERT INTO rfq_lines (rfq_id, line_no, item_description, item_code, quantity, estimated_price, unit_id, notes) VALUES (?,?,?,?,?,?,?,?)`,
+        [req.params.id, i + 1, l.item_description, l.item_code || null, l.quantity, l.estimated_price ? parseFloat(l.estimated_price) : null, l.unit_id || null, l.technical_specs || l.notes || null]
       );
     }
 

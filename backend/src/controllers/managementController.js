@@ -79,6 +79,102 @@ exports.getManagementDashboard = async (req, res) => {
     const [[leavePending]] = await pool.query(`SELECT COUNT(*) AS count FROM leave_requests WHERE status='pending'`);
     const [[invoiceOverdue]] = await pool.query(`SELECT COUNT(*) AS count FROM sales_invoices WHERE due_date < CURDATE() AND status NOT IN ('paid','cancelled')`);
 
+    // ── New: Active projects ───────────────────────────────────────────────────
+    const [activeProjects] = await pool.query(`
+      SELECT p.id, p.project_number, p.project_name, p.status, p.completion_percentage,
+             p.estimated_end_date, p.actual_start_date, p.planned_start_date,
+             p.approved_budget, p.quotation_value,
+             DATEDIFF(p.estimated_end_date, CURDATE()) AS days_remaining,
+             c.company_name AS customer_name,
+             e.full_name AS project_manager
+      FROM projects p
+      LEFT JOIN customers c ON c.id = p.customer_id
+      LEFT JOIN employees e ON e.id = p.project_manager_id
+      WHERE p.status IN ('active','on_hold')
+      ORDER BY p.estimated_end_date ASC
+      LIMIT 10
+    `);
+
+    // ── New: Project stats ─────────────────────────────────────────────────────
+    const [[projectStats]] = await pool.query(`
+      SELECT
+        COUNT(CASE WHEN status='active' THEN 1 END) AS active_count,
+        COUNT(CASE WHEN status='on_hold' THEN 1 END) AS on_hold_count,
+        COUNT(CASE WHEN status='completed' THEN 1 END) AS completed_count,
+        COUNT(CASE WHEN status='active' AND estimated_end_date < CURDATE() THEN 1 END) AS overdue_count
+      FROM projects
+    `);
+
+    // ── New: People on leave today ─────────────────────────────────────────────
+    const [onLeaveToday] = await pool.query(`
+      SELECT e.full_name, e.designation, lr.start_date, lr.end_date,
+             lt.name AS leave_name, DATEDIFF(lr.end_date, CURDATE()) AS days_left
+      FROM leave_requests lr
+      JOIN employees e ON e.id = lr.employee_id
+      JOIN leave_types lt ON lt.id = lr.leave_type_id
+      WHERE lr.status = 'approved' AND CURDATE() BETWEEN lr.start_date AND lr.end_date
+    `);
+
+    // ── New: Employees currently active (not on leave today) ──────────────────
+    const [activeEmployees] = await pool.query(`
+      SELECT e.full_name, e.designation, e.employee_code,
+             a.check_in, a.status AS att_status
+      FROM employees e
+      LEFT JOIN attendance a ON a.employee_id = e.id AND a.attendance_date = CURDATE()
+      WHERE e.is_active = 1
+        AND e.id NOT IN (
+          SELECT lr.employee_id FROM leave_requests lr
+          WHERE lr.status='approved' AND CURDATE() BETWEEN lr.start_date AND lr.end_date
+        )
+      ORDER BY e.full_name ASC
+      LIMIT 20
+    `);
+
+    // ── New: Recent purchase orders ───────────────────────────────────────────
+    const [recentPOs] = await pool.query(`
+      SELECT po.po_number, po.status, po.approval_status, po.total_amount,
+             po.delivery_date, po.po_date,
+             s.company_name AS supplier_name
+      FROM purchase_orders po
+      LEFT JOIN suppliers s ON s.id = po.supplier_id
+      WHERE po.status != 'cancelled'
+      ORDER BY po.created_at DESC
+      LIMIT 6
+    `);
+
+    // ── New: Inventory: top items by value ────────────────────────────────────
+    const [topInventory] = await pool.query(`
+      SELECT p.product_name, p.product_code, sb.quantity, sb.available_qty,
+             sb.avg_cost, (sb.quantity * sb.avg_cost) AS total_value
+      FROM stock_balances sb
+      JOIN products p ON p.id = sb.product_id
+      WHERE sb.quantity > 0
+      ORDER BY total_value DESC
+      LIMIT 6
+    `);
+
+    // ── New: Low stock items (qty <= 5) ───────────────────────────────────────
+    const [lowStock] = await pool.query(`
+      SELECT p.product_name, p.product_code, sb.quantity, sb.available_qty
+      FROM stock_balances sb
+      JOIN products p ON p.id = sb.product_id
+      WHERE sb.quantity <= 5
+      ORDER BY sb.quantity ASC
+      LIMIT 5
+    `);
+
+    // ── New: Production orders ─────────────────────────────────────────────────
+    const [productionOrders] = await pool.query(`
+      SELECT po.order_number, po.status, po.planned_start, po.planned_end,
+             po.planned_qty, po.produced_qty,
+             p.product_name
+      FROM production_orders po
+      LEFT JOIN products p ON p.id = po.product_id
+      WHERE po.status NOT IN ('completed','cancelled')
+      ORDER BY po.planned_end ASC
+      LIMIT 5
+    `);
+
     res.json(successResponse({
       revenue: {
         this_month:    revenueStats.this_month    || 0,
@@ -117,7 +213,15 @@ exports.getManagementDashboard = async (req, res) => {
         po_pending:       poPending.count,
         leave_pending:    leavePending.count,
         overdue_invoices: invoiceOverdue.count,
-      }
+      },
+      projects:        activeProjects,
+      project_stats:   projectStats,
+      on_leave_today:  onLeaveToday,
+      active_employees:activeEmployees,
+      recent_pos:      recentPOs,
+      top_inventory:   topInventory,
+      low_stock:       lowStock,
+      production_orders: productionOrders,
     }));
   } catch (err) { res.status(500).json(errorResponse(err.message)); }
 };
