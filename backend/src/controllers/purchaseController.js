@@ -347,8 +347,19 @@ exports.getPurchaseOrders = async (req, res) => {
     );
     const [rows] = await pool.query(
       `SELECT po.*, s.company_name AS supplier_name, s.currency_code AS supplier_currency,
-              CONCAT(u.first_name, ' ', u.last_name) AS created_by_name, CONCAT(ua.first_name, ' ', ua.last_name) AS approved_by_name,
-              COUNT(pol.id) AS line_count
+              CONCAT(u.first_name, ' ', u.last_name) AS created_by_name,
+              CONCAT(ua.first_name, ' ', ua.last_name) AS approved_by_name,
+              COUNT(DISTINCT pol.id) AS line_count,
+              (SELECT SUM(si.total_amount) FROM supplier_invoices si
+               WHERE si.po_id = po.id AND si.status NOT IN ('cancelled')) AS invoiced_amount,
+              (SELECT SUM(si.amount_paid) FROM supplier_invoices si
+               WHERE si.po_id = po.id AND si.status NOT IN ('cancelled')) AS amount_paid,
+              (SELECT SUM(si.balance_due) FROM supplier_invoices si
+               WHERE si.po_id = po.id AND si.status NOT IN ('cancelled')) AS balance_due,
+              (SELECT GROUP_CONCAT(DISTINCT si.status ORDER BY si.created_at SEPARATOR ',')
+               FROM supplier_invoices si WHERE si.po_id = po.id AND si.status NOT IN ('cancelled')) AS invoice_statuses,
+              (SELECT GROUP_CONCAT(DISTINCT si.invoice_number ORDER BY si.created_at SEPARATOR ', ')
+               FROM supplier_invoices si WHERE si.po_id = po.id AND si.status NOT IN ('cancelled')) AS invoice_numbers
        FROM purchase_orders po
        LEFT JOIN suppliers s ON s.id = po.supplier_id
        LEFT JOIN users u ON u.id = po.created_by
@@ -883,11 +894,16 @@ exports.getSupplierPayments = async (req, res) => {
 
     const [[{ total }]] = await pool.query(`SELECT COUNT(*) AS total FROM supplier_payments sp ${whereClause}`, params);
     const [rows] = await pool.query(
-      `SELECT sp.*, s.company_name AS supplier_name, ba.account_name AS bank_account_name
+      `SELECT sp.*, s.company_name AS supplier_name, ba.account_name AS bank_account_name,
+         GROUP_CONCAT(DISTINCT si.invoice_number ORDER BY si.invoice_number SEPARATOR ', ') AS linked_invoices,
+         GROUP_CONCAT(DISTINCT spa.allocated_amount ORDER BY si.invoice_number SEPARATOR ', ') AS linked_amounts
        FROM supplier_payments sp
        LEFT JOIN suppliers s ON s.id = sp.supplier_id
        LEFT JOIN bank_accounts ba ON ba.id = sp.bank_account_id
+       LEFT JOIN supplier_payment_allocations spa ON spa.payment_id = sp.id
+       LEFT JOIN supplier_invoices si ON si.id = spa.invoice_id
        ${whereClause}
+       GROUP BY sp.id
        ORDER BY sp.payment_date DESC
        LIMIT ? OFFSET ?`,
       [...params, parseInt(limit), offset]

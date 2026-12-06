@@ -8,6 +8,7 @@ const {
   getProfitAndLoss, getBalanceSheet, getTrialBalance, getCashFlow,
   getCostCenters, getTaxRates, getFiscalPeriods, getFixedAssets, createFixedAsset,
 } = require('../controllers/financeController');
+const fxe = require('../controllers/fixedExpenseController');
 const { authenticate, authorize } = require('../middleware/auth');
 
 router.use(authenticate);
@@ -48,5 +49,16 @@ router.get('/tax-rates', authorize('FINANCE', 'can_view'), getTaxRates);
 router.get('/fiscal-periods', authorize('FINANCE', 'can_view'), getFiscalPeriods);
 router.get('/fixed-assets', authorize('FINANCE', 'can_view'), getFixedAssets);
 router.post('/fixed-assets', authorize('FINANCE', 'can_create'), createFixedAsset);
+
+// ── Fixed Expenses ───────────────────────────────────────────
+router.get('/fixed-expenses/summary',                   authorize('FIN_FXE', 'can_view'),   fxe.getSummary);
+router.get('/fixed-expenses/monthly/:year/:month',      authorize('FIN_FXE', 'can_view'),   fxe.getMonthlyView);
+router.get('/fixed-expenses',                           authorize('FIN_FXE', 'can_view'),   fxe.getFixedExpenses);
+router.post('/fixed-expenses',                          authorize('FIN_FXE', 'can_create'), fxe.createFixedExpense);
+router.get('/fixed-expenses/:id',                       authorize('FIN_FXE', 'can_view'),   fxe.getFixedExpenseById);
+router.put('/fixed-expenses/:id',                       authorize('FIN_FXE', 'can_edit'),   fxe.updateFixedExpense);
+router.delete('/fixed-expenses/:id',                    authorize('FIN_FXE', 'can_delete'), fxe.deleteFixedExpense);
+router.get('/fixed-expenses/:id/payments',              authorize('FIN_FXE', 'can_view'),   fxe.getPayments);
+router.post('/fixed-expenses/:id/mark-paid',            authorize('FIN_FXE', 'can_edit'),   fxe.markPaid);
 
 module.exports = router;
