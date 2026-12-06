@@ -1,6 +1,6 @@
 // Maps the ERP's API paths to the in-browser handlers.
 // The table mirrors backend/src/routes/hrRoutes.js, orgChartRoutes.js,
-// purchaseRoutes.js, inventoryRoutes.js, financeRoutes.js and the master/search/auth routes the
+// purchaseRoutes.js, inventoryRoutes.js, financeRoutes.js, salesRoutes.js and the master/search/auth routes the
 // pages use, including the authorize(module, action) checks. Purchase and
 // inventory use the module codes of the menu (PUR_PO, PUR_GRN, INV_STK, …).
 import hr from './handlers/hr';
@@ -12,6 +12,7 @@ import purchase from './handlers/purchase';
 import inventory from './handlers/inventory';
 import finance from './handlers/finance';
 import fxe from './handlers/fixedExpenses';
+import sales from './handlers/sales';
 import { HttpError } from './core';
 
 const R = [
@@ -163,7 +164,7 @@ const R = [
   ['GET', '/inventory/categories', 'INV_PROD', 'view', inventory.getCategories],
   ['POST', '/inventory/categories', 'INV_PROD', 'create', inventory.createCategory],
   ['GET', '/inventory/products', 'INV_PROD', 'view', inventory.getProducts],
-  ['GET', '/inventory/products/list', 'INV_PROD', 'view', inventory.getProductsList],
+  ['GET', '/inventory/products/list', null, null, productsList],
   ['GET', '/inventory/products/:id', 'INV_PROD', 'view', inventory.getProductById],
   ['POST', '/inventory/products', 'INV_PROD', 'create', inventory.createProduct],
   ['PUT', '/inventory/products/:id', 'INV_PROD', 'edit', inventory.updateProduct],
@@ -215,6 +216,28 @@ const R = [
   ['GET', '/finance/fixed-expenses/:id/payments', 'FIN_FXE', 'view', fxe.getPayments],
   ['POST', '/finance/fixed-expenses/:id/mark-paid', 'FIN_FXE', 'edit', fxe.markPaid],
 
+  ['GET', '/sales/dashboard', 'SALES_SO', 'view', sales.getSalesDashboard],
+  ['GET', '/sales/customers', 'SALES_CUST', 'view', sales.getCustomers],
+  ['GET', '/sales/customers/list', 'SALES_CUST', 'view', sales.getCustomersList],
+  ['POST', '/sales/customers', 'SALES_CUST', 'create', sales.createCustomer],
+  ['PUT', '/sales/customers/:id', 'SALES_CUST', 'edit', sales.updateCustomer],
+  ['GET', '/sales/leads', 'SALES_CRM', 'view', sales.getLeads],
+  ['POST', '/sales/leads', 'SALES_CRM', 'create', sales.createLead],
+  ['PATCH', '/sales/leads/:id/status', 'SALES_CRM', 'edit', sales.updateLeadStatus],
+  ['GET', '/sales/quotations', 'SALES_QT', 'view', sales.getQuotations],
+  ['POST', '/sales/quotations', 'SALES_QT', 'create', sales.createQuotation],
+  ['GET', '/sales/quotations/:id', 'SALES_QT', 'view', sales.getQuotationById],
+  ['PATCH', '/sales/quotations/:id/status', 'SALES_QT', 'edit', sales.updateQuotationStatus],
+  ['POST', '/sales/quotations/:id/convert', 'SALES_QT', 'create', sales.convertQuotationToSO],
+  ['GET', '/sales/orders', 'SALES_SO', 'view', sales.getSalesOrders],
+  ['GET', '/sales/orders/:id', 'SALES_SO', 'view', sales.getSalesOrderById],
+  ['POST', '/sales/orders', 'SALES_SO', 'create', sales.createSalesOrder],
+  ['PATCH', '/sales/orders/:id/status', 'SALES_SO', 'edit', sales.updateOrderStatus],
+  ['GET', '/sales/invoices', 'SALES_INV', 'view', sales.getSalesInvoices],
+  ['POST', '/sales/invoices', 'SALES_INV', 'create', sales.createSalesInvoice],
+  ['GET', '/sales/payments', 'SALES_INV', 'view', sales.getCustomerPayments],
+  ['POST', '/sales/payments', 'SALES_INV', 'create', sales.createCustomerPayment],
+
   ['GET', '/master/departments', null, null, common.getDepartments],
   ['GET', '/master/notifications', null, null, common.getNotifications],
   ['PATCH', '/master/notifications/mark-read', null, null, common.markNotificationsRead],
@@ -238,6 +261,13 @@ async function employeesOrPeople(ctx) {
   }));
   users.sort((a, b) => a.full_name.localeCompare(b.full_name));
   return { success: true, message: 'Success', data: users, pagination: { total: users.length, page: 1, limit: users.length, totalPages: 1 } };
+}
+
+// Quotation and order lines pick products: Sales may read the product list
+// without the rest of Inventory
+async function productsList(ctx) {
+  if (!['INV_PROD', 'SALES_QT', 'SALES_SO'].some((m) => canDo(ctx.user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
+  return inventory.getProductsList(ctx);
 }
 
 const compiled = R.map(([method, path, mod, action, handler]) => {

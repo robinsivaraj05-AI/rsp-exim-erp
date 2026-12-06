@@ -1,12 +1,13 @@
 // One-time setup of the ERP in a SharePoint site (safe to run again):
 //   • one list per table, with typed and indexed columns
 //   • the "ERP Files" document library for uploads
-//   • the groups "ERP HR Managers", "ERP HR Staff", "ERP Purchase", "ERP Stores"
-//     and "ERP Finance"
+//   • the groups "ERP HR Managers", "ERP HR Staff", "ERP Purchase", "ERP Stores",
+//     "ERP Finance" and "ERP Sales"
 //   • list permissions: HR lists for the HR groups, payroll lists only for HR
 //     Managers, purchase and inventory lists for Purchase, Stores and Finance,
 //     the ledger for Finance and HR Managers, the rest of Finance for Finance
-//     only (site owners keep access to everything)
+//     only, sales lists for Sales and Finance, products readable by Sales
+//     (site owners keep access to everything)
 //   • starting data: departments, leave types, attendance codes, payroll
 //     settings, document numbers, product categories, warehouses, chart of
 //     accounts, tax rates, cost centers, fiscal periods
@@ -14,6 +15,7 @@ import { TABLES, SEED, listTitle, fieldName, FILES_LIBRARY, GROUPS } from './sch
 import { encodeTitle, odataString } from './store/spClient';
 
 const ROLE_CONTRIBUTE = 3; // SP.RoleType.Contributor
+const ROLE_READER = 2; // SP.RoleType.Reader
 
 // Seed lists that get new rows on later setups (matched on this column)
 const SEED_KEYS = { document_sequences: 'doc_type' };
@@ -69,7 +71,7 @@ async function ensureGroup(sp, name, description) {
 }
 
 // Only the ERP groups (and the site owners) can open an ERP list
-async function securePath(sp, path, groupIds, roleDefId) {
+async function securePath(sp, path, groupIds, roleDefId, readerIds = [], readerRoleId = null) {
   const info = await sp.request(`${path}?$select=HasUniqueRoleAssignments`);
   if (!info.HasUniqueRoleAssignments) {
     await sp.request(`${path}/breakroleinheritance(copyRoleAssignments=true,clearSubscopes=true)`, { method: 'POST' });
@@ -83,6 +85,10 @@ async function securePath(sp, path, groupIds, roleDefId) {
   }
   for (const gid of groupIds) {
     await sp.request(`${path}/roleassignments/addroleassignment(principalid=${gid},roledefid=${roleDefId})`, { method: 'POST' });
+  }
+  for (const gid of readerIds) {
+    if (groupIds.includes(gid)) continue;
+    await sp.request(`${path}/roleassignments/addroleassignment(principalid=${gid},roledefid=${readerRoleId})`, { method: 'POST' });
   }
 }
 
@@ -115,19 +121,23 @@ export async function provision(sp, store, onProgress = () => {}) {
   const purchase = await ensureGroup(sp, GROUPS.purchase, 'RSP EXIM ERP: suppliers, RFQs, purchase requests and orders, supplier invoices and payments.');
   const stores = await ensureGroup(sp, GROUPS.stores, 'RSP EXIM ERP: products, warehouses, stock, goods receipts and issue slips.');
   const finance = await ensureGroup(sp, GROUPS.finance, 'RSP EXIM ERP: chart of accounts, journals, cash & bank, fixed expenses, financial reports and supplier invoices.');
+  const sales = await ensureGroup(sp, GROUPS.sales, 'RSP EXIM ERP: customers, CRM leads, quotations, sales orders, sales invoices and receipts.');
   report('Checked ERP groups');
   const contribute = (await sp.request(`/_api/web/roledefinitions/getbytype(${ROLE_CONTRIBUTE})?$select=Id`)).Id;
+  const reader = (await sp.request(`/_api/web/roledefinitions/getbytype(${ROLE_READER})?$select=Id`)).Id;
   const groupsFor = {
-    common: [managers, staff, purchase, stores, finance],
+    common: [managers, staff, purchase, stores, finance, sales],
     hr: [managers, staff],
     payroll: [managers],
     supply: [purchase, stores, finance],
     ledger: [finance, managers],
     finance: [finance],
+    sales: [sales, finance],
   };
   for (const table of tables) {
     const groups = groupsFor[TABLES[table].access] || [managers];
-    await securePath(sp, `/_api/web/lists/getbytitle('${encodeTitle(listTitle(table))}')`, groups, contribute);
+    const readers = (TABLES[table].readers || []).flatMap((a) => groupsFor[a] || []);
+    await securePath(sp, `/_api/web/lists/getbytitle('${encodeTitle(listTitle(table))}')`, groups, contribute, readers, reader);
     report(`Secured ${listTitle(table)}`);
   }
   await securePath(sp, `/_api/web/lists/getbytitle('${encodeTitle(FILES_LIBRARY)}')`, [managers, staff], contribute);
@@ -142,6 +152,6 @@ export async function provision(sp, store, onProgress = () => {}) {
     for (const r of rows) if (!key || !have.has(r[key])) await store.insert(table, r);
   }
   report('Added starting data');
-  return { managersGroupId: managers, staffGroupId: staff, purchaseGroupId: purchase, storesGroupId: stores, financeGroupId: finance };
+  return { managersGroupId: managers, staffGroupId: staff, purchaseGroupId: purchase, storesGroupId: stores, financeGroupId: finance, salesGroupId: sales };
 }
 

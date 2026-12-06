@@ -68,6 +68,7 @@ export function createMockSharePoint({ site = 'https://contoso.sharepoint.com/si
     if (path === '/_api/web/AssociatedMemberGroup') return json(200, { Id: 4 });
     if (path === '/_api/web/AssociatedVisitorGroup') return json(200, { Id: 5 });
     if (/^\/_api\/web\/roledefinitions\/getbytype\(3\)$/.test(path)) return json(200, { Id: 1073741827 });
+    if (/^\/_api\/web\/roledefinitions\/getbytype\(2\)$/.test(path)) return json(200, { Id: 1073741826 });
 
     if (path === '/_api/web/lists' && method === 'POST') {
       if (lists.has(body.Title)) return err(500, 'A list with that title already exists');
@@ -131,7 +132,7 @@ export function createMockSharePoint({ site = 'https://contoso.sharepoint.com/si
     m = /^\/roleassignments\/getbyprincipalid\((\d+)\)$/.exec(rest);
     if (m && method === 'DELETE') { list.roles.delete(Number(m[1])); return new Response(null, { status: 200 }); }
     m = /^\/roleassignments\/addroleassignment\(principalid=(\d+),roledefid=(\d+)\)$/.exec(rest);
-    if (m) { list.roles.add(Number(m[1])); return json(200, {}); }
+    if (m) { list.roles.add(Number(m[1])); (list.roleDefs ||= new Map()).set(Number(m[1]), Number(m[2])); return json(200, {}); }
 
     // Items
     const cleanItem = (it, select) => {

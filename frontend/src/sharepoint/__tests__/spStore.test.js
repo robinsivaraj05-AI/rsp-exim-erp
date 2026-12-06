@@ -34,7 +34,14 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   const purchase = mock.groups.get('ERP Purchase'), stores = mock.groups.get('ERP Stores');
   const finance = mock.groups.get('ERP Finance');
   expect([...mock.lists.get('ERP Purchase Orders').roles].sort()).toEqual([3, purchase, stores, finance].sort());
-  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance].sort());
+  const sales = mock.groups.get('ERP Sales');
+  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance, sales].sort());
+  // Sales lists: Sales + Finance; Sales may read products but not change them
+  expect([...mock.lists.get('ERP Sales Invoices').roles].sort()).toEqual([3, sales, finance].sort());
+  const products = mock.lists.get('ERP Products');
+  expect(products.roleDefs.get(sales)).toBe(1073741826);
+  expect(products.roleDefs.get(purchase)).toBe(1073741827);
+  expect(mock.lists.get('ERP Stock Balances').roles.has(sales)).toBe(false);
   // Ledger: Finance + HR Managers (payroll posts journals); the rest of Finance: Finance only
   expect([...mock.lists.get('ERP Journal Entries').roles].sort()).toEqual([3, finance, managers].sort());
   expect([...mock.lists.get('ERP Bank Accounts').roles].sort()).toEqual([3, finance].sort());
@@ -144,4 +151,19 @@ test('the finance handlers run on SharePoint lists', async () => {
   expect((await db.one('chart_of_accounts', { account_code: '1121' })).current_balance).toBe(500);
   // The ledger asks SharePoint for the posted entries, not the whole list
   expect(mock.log.some((l) => l.includes('ERP Journal Entries') && l.includes('$filter') && l.includes('status'))).toBe(true);
+});
+
+test('the sales handlers run on SharePoint lists', async () => {
+  await provision(sp, store);
+  user = await loadSharePointUser(sp);
+  const call = (method, path, opts = {}) => dispatch({ method, path, user, db, ...opts });
+  const c = (await call('POST', '/sales/customers', { body: { company_name: 'Marina Heights' } })).body.data;
+  const so = (await call('POST', '/sales/orders', { body: { customer_id: c.id, lines: [{ description: 'AMC', quantity: 1, unit_price: 2000, tax_pct: 5 }] } })).body.data;
+  expect(so.total_amount).toBe(2100);
+  const inv = await call('POST', '/sales/invoices', { body: { customer_id: c.id, sales_order_id: so.id, invoice_date: '2026-12-01' } });
+  expect(inv.body.data.total_amount).toBe(2100);
+  await call('POST', '/sales/payments', { body: { customer_id: c.id, amount: 2100 } });
+  const invs = (await call('GET', '/sales/invoices')).body.data;
+  expect(invs[0]).toMatchObject({ status: 'paid', balance_due: 0, customer_name: 'Marina Heights', order_number: so.order_number });
+  expect((await call('GET', '/sales/customers')).body.data[0]).toMatchObject({ total_ordered: 2100 });
 });

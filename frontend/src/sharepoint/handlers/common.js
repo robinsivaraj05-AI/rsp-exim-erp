@@ -63,6 +63,19 @@ async function search({ db, query, user }) {
         .map((po) => ({ id: po.id, type: 'purchase_order', title: po.po_number, subtitle: `Purchase Order · ${byId.get(po.supplier_id)?.company_name || ''} · ${po.status}`, link: '/purchase/orders' })));
     }
   }
+  if (may(user, 'SALES_CUST') || may(user, 'SALES_SO')) {
+    const customers = await db.all('customers');
+    if (may(user, 'SALES_CUST')) {
+      results.push(...customers.filter((c) => like(c.company_name, q) || like(c.email, q) || like(c.customer_code, q)).slice(0, 5)
+        .map((c) => ({ id: c.id, type: 'customer', title: c.company_name, subtitle: `Customer · ${c.email || ''}`, link: '/sales/customers' })));
+    }
+    if (may(user, 'SALES_SO')) {
+      const byId = new Map(customers.map((c) => [c.id, c]));
+      results.push(...(await db.all('sales_orders'))
+        .filter((o) => like(o.order_number, q) || like(byId.get(o.customer_id)?.company_name, q)).slice(0, 5)
+        .map((o) => ({ id: o.id, type: 'sales_order', title: o.order_number, subtitle: `Sales Order · ${byId.get(o.customer_id)?.company_name || ''} · ${o.status}`, link: '/sales/orders' })));
+    }
+  }
   if (may(user, 'INV_PROD')) {
     const [products, cats] = await Promise.all([db.all('products'), db.all('product_categories')]);
     const catName = new Map(cats.map((c) => [c.id, c.category_name]));

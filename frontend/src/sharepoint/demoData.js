@@ -3,6 +3,7 @@ import purchase from './handlers/purchase';
 import inventory from './handlers/inventory';
 import finance from './handlers/finance';
 import fxe from './handlers/fixedExpenses';
+import sales from './handlers/sales';
 
 export async function seedDemoData(db) {
   const people = [
@@ -34,6 +35,7 @@ export async function seedDemoData(db) {
 
   await seedPurchaseDemo(db);
   await seedFinanceDemo(db);
+  await seedSalesDemo(db);
 }
 
 // Suppliers, products, an approved and received order, and an issue slip,
@@ -124,4 +126,40 @@ export async function seedFinanceDemo(db) {
     expense_name: 'Microsoft 365 licences', category: 'Subscriptions', amount: 1100, frequency: 'monthly', due_day: 1,
     vendor_name: 'Microsoft', account_id: acc.get('6230'), start_date: '2026-01-01',
   });
+}
+
+// Customers, leads, a quotation turned into an order, invoices and a receipt
+export async function seedSalesDemo(db) {
+  const user = { id: 1, username: 'owner@example.com' };
+  const call = (fn, body = {}, params = {}) => fn({ db, body, params, query: {}, user });
+  const cust = [];
+  for (const [company_name, contact_person, city, customer_type, payment_terms] of [
+    ['Al Barsha Towers LLC', 'Yousef Karim', 'Dubai', 'wholesale', 30],
+    ['Marina Heights Owners Association', 'Lina Fares', 'Dubai', 'other', 45],
+    ['Sharjah Municipality - Facilities', 'Hamad Ali', 'Sharjah', 'government', 60],
+  ]) cust.push((await call(sales.createCustomer, { company_name, contact_person, city, customer_type, payment_terms, country_code: 'ARE', email: `${contact_person.split(' ')[0].toLowerCase()}@example.com` })).data);
+  await call(sales.createLead, { company_name: 'Jumeirah Village Mall', contact_name: 'Sara Mansour', source: 'referral', estimated_value: 380000, probability: 40, expected_close: '2027-02-28' });
+  const lead2 = (await call(sales.createLead, { company_name: 'Creek Hotel Group', contact_name: 'Omar Siddiqui', source: 'exhibition', estimated_value: 120000, probability: 60 })).data;
+  await call(sales.updateLeadStatus, { status: 'proposal' }, { id: lead2.id });
+  const products = await db.all('products');
+  const prod = (name) => products.find((p) => p.product_name === name);
+  const motor = prod('Door Operator Motor'), button = prod('Landing Push Button');
+  const qt = (await call(sales.createQuotation, {
+    customer_id: cust[0].id, quotation_date: '2026-11-25', valid_until: '2026-12-25', delivery_terms: 'Installed', lines: [
+      { product_id: motor.id, description: 'Door operator motor, supplied and installed', quantity: 2, unit_price: 3200, tax_pct: 5 },
+      { product_id: button.id, description: 'Landing push button', quantity: 12, unit_price: 120, tax_pct: 5 },
+    ],
+  })).data;
+  await call(sales.updateQuotationStatus, { status: 'accepted' }, { id: qt.id });
+  const so = (await call(sales.convertQuotationToSO, { delivery_date: '2026-12-15' }, { id: qt.id })).data;
+  await call(sales.updateOrderStatus, { status: 'confirmed' }, { id: so.id });
+  await call(sales.createSalesInvoice, { customer_id: cust[0].id, sales_order_id: so.id, invoice_date: '2026-12-01' });
+  await call(sales.createQuotation, {
+    customer_id: cust[1].id, quotation_date: '2026-12-03', valid_until: '2027-01-02', lines: [{ description: 'Annual maintenance contract, 4 lifts', quantity: 1, unit_price: 48000, tax_pct: 5 }],
+  });
+  const amc = (await call(sales.createSalesOrder, {
+    customer_id: cust[2].id, order_date: '2026-10-10', lines: [{ description: 'Escalator modernisation, Al Majaz', quantity: 1, unit_price: 96000, tax_pct: 5 }],
+  })).data;
+  await call(sales.createSalesInvoice, { customer_id: cust[2].id, sales_order_id: amc.id, invoice_date: '2026-10-15', total_amount: 50400 });
+  await call(sales.createCustomerPayment, { customer_id: cust[2].id, payment_date: '2026-11-20', amount: 30000, payment_method: 'bank_transfer', reference_no: 'SHJ-PAY-7781' });
 }

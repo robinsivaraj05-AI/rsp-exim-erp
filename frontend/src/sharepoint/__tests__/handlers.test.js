@@ -195,7 +195,7 @@ test('permissions follow SharePoint groups', async () => {
   expect((await call('GET', '/hr/employees', { user: staff })).status).toBe(200);
   const nobody = buildUser({ id: 9, name: 'Guest', email: 'g@example.com', isOwner: false, groups: [] });
   expect((await call('GET', '/hr/employees', { user: nobody })).status).toBe(403);
-  expect((await call('GET', '/sales/orders')).status).toBe(404);
+  expect((await call('GET', '/logistics/shipments')).status).toBe(404);
 });
 
 test('axios adapter returns the same shapes as the Node API', async () => {
@@ -535,7 +535,7 @@ test('finance permissions follow SharePoint groups', async () => {
   expect((await call('GET', '/finance/journal', { user: manager })).status).toBe(403);
   expect((await call('GET', '/finance/reports/trial-balance', { user: staff, query: { as_of_date: '2026-12-31' } })).status).toBe(403);
   // Finance: all of Finance, supplier invoices and payments; orders read-only; no HR
-  expect(fin.permissions.FIN_AR).toBeUndefined();
+  expect(fin.permissions.FIN_AR.view).toBe(true);
   expect(fin.permissions.PUR_INV).toMatchObject({ view: true, create: true, delete: false });
   expect(fin.permissions.PUR_PO).toMatchObject({ view: true, create: false });
   expect((await fcall('GET', '/purchase/invoices')).status).toBe(200);
@@ -543,4 +543,113 @@ test('finance permissions follow SharePoint groups', async () => {
   expect((await fcall('GET', '/hr/payroll')).status).toBe(403);
   expect(fin.roleCode).toBe('FINANCE');
   expect(owner.permissions.FIN_RPT.delete).toBe(true);
+});
+
+// ── Sales ──────────────────────────────────────────────────────────────────
+const seller = buildUser({ id: 12, name: 'Samir Sales', email: 'samir@example.com', isOwner: false, groups: ['ERP Sales'] });
+const scall = (method, path, opts = {}) => call(method, path, { user: seller, ...opts });
+
+async function addCustomer(extra = {}) {
+  const r = await scall('POST', '/sales/customers', { body: { company_name: 'Al Barsha Towers', payment_terms: 30, ...extra } });
+  expect(r.status).toBe(201);
+  return r.body.data;
+}
+
+test('sales: customers and leads', async () => {
+  const c = await addCustomer({ email: 'ops@barsha.example', website: 'barsha.example' });
+  expect(c.customer_code).toBe('CST-00001');
+  expect((await scall('POST', '/sales/customers', { body: {} })).status).toBe(400);
+  const list = await scall('GET', '/sales/customers', { query: { search: 'barsha' } });
+  expect(list.body).toMatchObject({ success: true, pagination: { total: 1 } });
+  expect(list.body.data[0]).toMatchObject({ total_ordered: null, outstanding_balance: null });
+  await scall('PUT', `/sales/customers/${c.id}`, { body: { company_name: 'Al Barsha Towers LLC', phone: '04 123' } });
+  expect(await db.get('customers', c.id)).toMatchObject({ company_name: 'Al Barsha Towers LLC', phone: '04 123', website: 'barsha.example', is_active: 1 });
+  expect((await scall('GET', '/sales/customers/list')).body.data).toEqual([{ id: c.id, customer_code: 'CST-00001', company_name: 'Al Barsha Towers LLC', currency_code: 'AED', payment_terms: 30 }]);
+
+  const lead = await scall('POST', '/sales/leads', { body: { contact_name: 'Sara', company_name: 'JV Mall', probability: 40, assigned_to: 12 } });
+  expect(lead.body.data.lead_number).toBe('LEAD-00001');
+  await db.insert('users', { sp_user_id: 12, email: 'samir@example.com', first_name: 'Samir', last_name: 'Sales', is_active: 1 });
+  await scall('PATCH', `/sales/leads/${lead.body.data.id}/status`, { body: { status: 'proposal' } });
+  expect((await scall('PATCH', `/sales/leads/${lead.body.data.id}/status`, { body: { status: 'bogus' } })).status).toBe(400);
+  const leads = (await scall('GET', '/sales/leads', { query: { status: 'proposal' } })).body.data;
+  expect(leads[0]).toMatchObject({ status: 'proposal', probability: 40, assigned_to_name: 'Samir Sales' });
+});
+
+test('sales: quotation → order → invoice → receipt', async () => {
+  const c = await addCustomer();
+  const prod = await db.insert('products', { product_code: 'PRD-00001', product_name: 'Door Operator Motor', is_active: 1, selling_price: 3200 });
+  const qt = await scall('POST', '/sales/quotations', { body: {
+    customer_id: c.id, quotation_date: '2026-11-25', shipping_cost: 100, lines: [
+      { product_id: prod.id, quantity: 2, unit_price: 3200, discount_pct: 10, tax_pct: 5 },
+      { description: 'Installation', quantity: 1, unit_price: 1000 },
+    ],
+  } });
+  // 2 × 3200 × 0.9 = 5760 (+288 VAT) + 1000 + 100 shipping = 7148
+  expect(qt.body.data).toMatchObject({ quotation_number: 'SQ-00001', total_amount: 7148 });
+  const detail = (await scall('GET', `/sales/quotations/${qt.body.data.id}`)).body.data;
+  expect(detail).toMatchObject({ subtotal: 6760, tax_amount: 288, customer_name: 'Al Barsha Towers' });
+  expect(detail.lines[0]).toMatchObject({ description: 'Door Operator Motor', product_code: 'PRD-00001', line_subtotal: 5760, line_total: 6048 });
+
+  const so = await scall('POST', `/sales/quotations/${qt.body.data.id}/convert`, { body: {} });
+  expect(so.body.data.order_number).toBe('SO-00001');
+  expect((await scall('POST', `/sales/quotations/${qt.body.data.id}/convert`, { body: {} })).status).toBe(400);
+  const order = (await scall('GET', `/sales/orders/${so.body.data.id}`)).body.data;
+  expect(order).toMatchObject({ status: 'draft', total_amount: 7148, quotation_id: qt.body.data.id });
+  expect(order.lines).toHaveLength(2);
+  await scall('PATCH', `/sales/orders/${order.id}/status`, { body: { status: 'confirmed' } });
+
+  // Invoice the order without an amount: takes what is not invoiced yet
+  const inv1 = await scall('POST', '/sales/invoices', { body: { customer_id: c.id, sales_order_id: order.id, invoice_date: '2026-12-01', total_amount: 3000 } });
+  expect(inv1.body.data).toMatchObject({ invoice_number: 'INV-00001', total_amount: 3000 });
+  const inv2 = await scall('POST', '/sales/invoices', { body: { customer_id: c.id, sales_order_id: order.id, invoice_date: '2026-12-05', total_amount: 0 } });
+  expect(inv2.body.data.total_amount).toBe(4148);
+  expect((await scall('POST', '/sales/invoices', { body: { customer_id: c.id, sales_order_id: order.id, invoice_date: '2026-12-05' } })).status).toBe(400);
+  expect((await db.get('sales_orders', order.id)).amount_invoiced).toBe(7148);
+  expect((await db.get('sales_invoices', inv1.body.data.id)).due_date).toBe('2026-12-31');
+
+  // A receipt with no allocations pays the oldest invoice first
+  const pay = await scall('POST', '/sales/payments', { body: { customer_id: c.id, payment_date: '2026-12-06', amount: 5000 } });
+  expect(pay.body).toMatchObject({ message: 'Customer payment recorded', data: { payment_number: 'RCP-00001', allocated: 5000 } });
+  const invs = (await scall('GET', '/sales/invoices')).body.data;
+  expect(invs.map((i) => [i.invoice_number, i.status, i.balance_due, i.order_number])).toEqual([
+    ['INV-00002', 'partial', 2148, 'SO-00001'], ['INV-00001', 'paid', 0, 'SO-00001'],
+  ]);
+  expect((await db.get('sales_orders', order.id)).amount_paid).toBe(5000);
+  const over = await scall('POST', '/sales/payments', { body: { customer_id: c.id, amount: 3000 } });
+  expect(over.body.message).toBe('Customer payment recorded. 852.00 is not allocated to an invoice.');
+  const tooMuch = await scall('POST', '/sales/payments', { body: { customer_id: c.id, amount: 10, allocations: [{ invoice_id: inv2.body.data.id, amount: 10 }] } });
+  expect(tooMuch.status).toBe(400);
+  expect((await scall('GET', '/sales/payments')).body.data.map((p) => p.customer_name)).toEqual(['Al Barsha Towers', 'Al Barsha Towers']);
+
+  const cust = (await scall('GET', '/sales/customers')).body.data[0];
+  expect(cust).toMatchObject({ total_ordered: 7148, outstanding_balance: null });
+  const dash = (await scall('GET', '/sales/dashboard')).body.data;
+  expect(dash).toMatchObject({ active_customers: 1, ar_stats: { total_invoices: 2, total_billed: 7148, total_outstanding: 0 } });
+  expect(dash.top_customers[0]).toMatchObject({ company_name: 'Al Barsha Towers', total_sales: 7148 });
+});
+
+test('sales: orders with tax, overdue invoices, search and permissions', async () => {
+  const c = await addCustomer({ payment_terms: 0 });
+  const so = await scall('POST', '/sales/orders', { body: { customer_id: c.id, order_date: '2026-01-10', lines: [{ description: 'AMC', quantity: 1, unit_price: 1000, tax_pct: 5 }] } });
+  expect(so.body.data).toMatchObject({ order_number: 'SO-00001', total_amount: 1050 });
+  expect((await db.get('sales_orders', so.body.data.id)).status).toBe('confirmed');
+  const inv = await scall('POST', '/sales/invoices', { body: { customer_id: c.id, sales_order_id: so.body.data.id, invoice_date: '2026-01-15' } });
+  expect((await scall('GET', '/sales/invoices', { query: { status: 'overdue' } })).body.data.map((i) => i.id)).toEqual([inv.body.data.id]);
+  const other = await addCustomer({ company_name: 'Other' });
+  expect((await scall('POST', '/sales/invoices', { body: { customer_id: other.id, sales_order_id: so.body.data.id, invoice_date: '2026-01-15', total_amount: 5 } })).status).toBe(400);
+
+  const found = (await scall('GET', '/search', { query: { q: 'SO-0' } })).body.data.results;
+  expect(found.map((r) => r.type)).toEqual(['sales_order']);
+  // Sales reads the product list for its lines, but not the rest of inventory
+  expect((await scall('GET', '/inventory/products/list')).status).toBe(200);
+  expect((await scall('GET', '/inventory/products')).status).toBe(403);
+  expect((await scall('GET', '/finance/journal')).status).toBe(403);
+  expect((await scall('GET', '/purchase/orders')).status).toBe(403);
+  // Finance works receivables; HR and Purchase cannot see sales
+  expect((await fcall('GET', '/sales/invoices')).status).toBe(200);
+  expect((await fcall('POST', '/sales/payments', { body: { customer_id: c.id, amount: 1050 } })).status).toBe(201);
+  expect((await fcall('POST', '/sales/orders', { body: {} })).status).toBe(403);
+  expect((await call('GET', '/sales/customers')).status).toBe(403);
+  expect(seller.roleCode).toBe('SALES');
+  expect(seller.permissions.SALES_SO).toMatchObject({ view: true, create: true, edit: true, delete: false });
 });

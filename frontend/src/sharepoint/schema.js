@@ -25,6 +25,10 @@
 //   ledger  – ERP Finance + ERP HR Managers (chart of accounts and journals;
 //             HR Managers need it so a paid payroll posts its journal entry)
 //   finance – ERP Finance only (bank, vouchers, fixed expenses and assets…)
+//   sales   – ERP Sales + ERP Finance (Finance works sales invoices and
+//             receipts as Accounts Receivable)
+// `readers` adds groups that may read a list but not change it (Sales reads
+// products for quotation and order lines).
 // ============================================================
 
 export const LIST_PREFIX = 'ERP ';
@@ -419,7 +423,7 @@ const T = {
     defaults: { is_active: 1 },
   },
   products: {
-    title: 'Products', access: 'supply',
+    title: 'Products', access: 'supply', readers: ['sales'],
     cols: {
       product_code: 't', product_name: 't', description: 'n', category_id: 'num', unit_id: 'num', barcode: 't', hs_code: 't',
       product_type: 't', cost_price: 'num', selling_price: 'num', currency_code: 't', track_inventory: 'b',
@@ -607,6 +611,102 @@ const T = {
     index: ['expense_id', 'period_year', 'status'],
     defaults: { status: 'pending' },
   },
+
+  // ── Sales (access: sales) ────────────────────────────────────────────────
+  customers: {
+    title: 'Customers', access: 'sales',
+    cols: {
+      customer_code: 't', company_name: 't', contact_person: 't', email: 't', phone: 't', mobile: 't', website: 't',
+      address_line1: 't', address_line2: 't', city: 't', state_province: 't', postal_code: 't', country_code: 't', tax_id: 't',
+      currency_code: 't', payment_terms: 'num', credit_limit: 'num', customer_type: 't', rating: 'num', bank_name: 't',
+      bank_account: 't', iban: 't', is_active: 'b', notes: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['customer_code', 'is_active'],
+    defaults: { currency_code: 'AED', payment_terms: 30, credit_limit: 0, customer_type: 'retail', rating: 3, is_active: 1 },
+  },
+  crm_leads: {
+    title: 'CRM Leads', access: 'sales',
+    cols: {
+      lead_number: 't', company_name: 't', contact_name: 't', email: 't', phone: 't', country_code: 't', source: 't', industry: 't',
+      estimated_value: 'num', currency_code: 't', status: 't', assigned_to: 'num', expected_close: 'd', probability: 'num',
+      lost_reason: 'n', converted_to_customer_id: 'num', notes: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['lead_number', 'status'],
+    defaults: { source: 'other', currency_code: 'AED', status: 'new', probability: 50 },
+  },
+  sales_quotations: {
+    title: 'Sales Quotations', access: 'sales',
+    cols: {
+      quotation_number: 't', quotation_date: 'd', valid_until: 'd', customer_id: 'num', currency_code: 't', exchange_rate: 'num',
+      subtotal: 'num', discount_amount: 'num', tax_amount: 'num', shipping_cost: 'num', total_amount: 'num', payment_terms: 'num',
+      delivery_terms: 't', status: 't', notes: 'n', terms_conditions: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['quotation_number', 'customer_id', 'status'],
+    defaults: { currency_code: 'AED', exchange_rate: 1, subtotal: 0, discount_amount: 0, tax_amount: 0, shipping_cost: 0, total_amount: 0, payment_terms: 30, status: 'draft' },
+  },
+  sales_quotation_lines: {
+    title: 'Sales Quotation Lines', access: 'sales',
+    cols: {
+      quotation_id: 'num', line_no: 'num', product_id: 'num', description: 'n', quantity: 'num', unit_id: 'num', unit_price: 'num',
+      discount_pct: 'num', tax_rate_id: 'num', tax_pct: 'num', tax_amount: 'num', line_subtotal: 'num', notes: 'n',
+    },
+    index: ['quotation_id'],
+    defaults: { line_no: 1, unit_price: 0, discount_pct: 0, tax_amount: 0 },
+  },
+  sales_orders: {
+    title: 'Sales Orders', access: 'sales',
+    cols: {
+      order_number: 't', order_date: 'd', delivery_date: 'd', customer_id: 'num', quotation_id: 'num', ship_to_address: 'n',
+      currency_code: 't', exchange_rate: 'num', subtotal: 'num', discount_amount: 'num', tax_amount: 'num', shipping_cost: 'num',
+      total_amount: 'num', amount_invoiced: 'num', amount_paid: 'num', payment_terms: 'num', delivery_terms: 't', warehouse_id: 'num',
+      status: 't', notes: 'n', terms_conditions: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['order_number', 'customer_id', 'status'],
+    defaults: { currency_code: 'AED', exchange_rate: 1, subtotal: 0, discount_amount: 0, tax_amount: 0, shipping_cost: 0, total_amount: 0, amount_invoiced: 0, amount_paid: 0, payment_terms: 30, status: 'draft' },
+  },
+  sales_order_lines: {
+    title: 'Sales Order Lines', access: 'sales',
+    cols: {
+      order_id: 'num', quotation_line_id: 'num', line_no: 'num', product_id: 'num', description: 'n', quantity: 'num',
+      quantity_shipped: 'num', unit_id: 'num', unit_price: 'num', discount_pct: 'num', tax_rate_id: 'num', tax_pct: 'num',
+      tax_amount: 'num', line_subtotal: 'num', notes: 'n',
+    },
+    index: ['order_id'],
+    defaults: { line_no: 1, quantity_shipped: 0, unit_price: 0, discount_pct: 0, tax_amount: 0 },
+  },
+  sales_invoices: {
+    title: 'Sales Invoices', access: 'sales',
+    cols: {
+      invoice_number: 't', invoice_date: 'd', due_date: 'd', customer_id: 'num', order_id: 'num', currency_code: 't',
+      exchange_rate: 'num', subtotal: 'num', discount_amount: 'num', tax_amount: 'num', total_amount: 'num', amount_paid: 'num',
+      status: 't', journal_entry_id: 'num', notes: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['invoice_number', 'customer_id', 'order_id', 'status'],
+    defaults: { currency_code: 'AED', exchange_rate: 1, subtotal: 0, discount_amount: 0, tax_amount: 0, total_amount: 0, amount_paid: 0, status: 'draft' },
+  },
+  sales_invoice_lines: {
+    title: 'Sales Invoice Lines', access: 'sales',
+    cols: {
+      invoice_id: 'num', order_line_id: 'num', line_no: 'num', product_id: 'num', description: 'n', quantity: 'num', unit_id: 'num',
+      unit_price: 'num', discount_pct: 'num', tax_rate_id: 'num', tax_pct: 'num', tax_amount: 'num', line_subtotal: 'num', account_id: 'num',
+    },
+    index: ['invoice_id'],
+    defaults: { line_no: 1, unit_price: 0, discount_pct: 0, tax_amount: 0 },
+  },
+  customer_payments: {
+    title: 'Customer Payments', access: 'sales',
+    cols: {
+      payment_number: 't', payment_date: 'd', customer_id: 'num', bank_account_id: 'num', currency_code: 't', amount: 'num',
+      payment_method: 't', reference_no: 't', cheque_no: 't', status: 't', journal_entry_id: 'num', notes: 'n', created_by: 'num', created_at: 'dt',
+    },
+    index: ['payment_number', 'customer_id'],
+    defaults: { currency_code: 'AED', payment_method: 'bank_transfer', status: 'posted' },
+  },
+  customer_payment_allocations: {
+    title: 'Customer Payment Allocations', access: 'sales',
+    cols: { payment_id: 'num', invoice_id: 'num', allocated_amount: 'num', created_at: 'dt' },
+    index: ['payment_id', 'invoice_id'],
+  },
 };
 
 export const TABLES = T;
@@ -622,6 +722,7 @@ export const GROUPS = {
   purchase: 'ERP Purchase',
   stores: 'ERP Stores',
   finance: 'ERP Finance',
+  sales: 'ERP Sales',
 };
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -655,6 +756,7 @@ export const SEED = {
       ['SUP', 'SUP'], ['PR', 'PR'], ['RFQ', 'RFQ'], ['PO', 'PO'], ['GRN', 'GRN'], ['API', 'API'], ['SPY', 'SPY'],
       ['PROD_CODE', 'PRD'], ['WH', 'WH'], ['MOV', 'MOV'], ['ISS', 'ISS'], ['ADJ', 'ADJ'],
       ['JOURNAL_ENTRY', 'JV'], ['PAYMENT_VOUCHER', 'PV'], ['RECEIPT_VOUCHER', 'RV'], ['BANK_TXN', 'BT'], ['FIXED_ASSET', 'FA'],
+      ['CUST', 'CST'], ['LEAD', 'LEAD'], ['SQ', 'SQ'], ['SO', 'SO'], ['SINV', 'INV'], ['RCPT', 'RCP'],
     ].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 5 })),
   ],
 

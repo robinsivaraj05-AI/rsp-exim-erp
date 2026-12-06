@@ -27,6 +27,11 @@ import JournalEntriesPage from '../pages/finance/JournalEntriesPage';
 import CashBankPage from '../pages/finance/CashBankPage';
 import FinancialReportsPage from '../pages/finance/FinancialReportsPage';
 import FixedExpensesPage from '../pages/finance/FixedExpensesPage';
+import CustomersPage from '../pages/sales/CustomersPage';
+import CRMPage from '../pages/sales/CRMPage';
+import SalesQuotationsPage from '../pages/sales/SalesQuotationsPage';
+import SalesOrdersPage from '../pages/sales/SalesOrdersPage';
+import SalesInvoicesPage from '../pages/sales/SalesInvoicesPage';
 import AppLayout from '../components/layout/AppLayout';
 import { startRuntime, refreshSetup, getRuntime } from './runtime';
 import { provision } from './provision';
@@ -57,7 +62,7 @@ export function SetupScreen({ onDone, again = false }) {
     return (
       <Message title="The ERP is not set up on this site yet">
         A site owner needs to open this page once and click <b>Set up ERP lists</b>. After that, people in the
-        ERP groups (<b>{GROUPS.managers}</b>, <b>{GROUPS.staff}</b>, <b>{GROUPS.purchase}</b>, <b>{GROUPS.stores}</b>, <b>{GROUPS.finance}</b>) can use the ERP here.
+        ERP groups (<b>{GROUPS.managers}</b>, <b>{GROUPS.staff}</b>, <b>{GROUPS.purchase}</b>, <b>{GROUPS.stores}</b>, <b>{GROUPS.finance}</b>, <b>{GROUPS.sales}</b>) can use the ERP here.
       </Message>
     );
   }
@@ -78,7 +83,7 @@ export function SetupScreen({ onDone, again = false }) {
       <ul style={{ margin: '0 0 12px 18px', padding: 0 }}>
         <li>the ERP lists (employees, attendance, leave, payroll, …) and the <b>ERP Files</b> library</li>
         <li>SharePoint groups: <b>{GROUPS.managers}</b> (HR including payroll), <b>{GROUPS.staff}</b> (HR without payroll),
-          {' '}<b>{GROUPS.purchase}</b> (purchasing), <b>{GROUPS.stores}</b> (stock and warehouses) and <b>{GROUPS.finance}</b> (accounts)</li>
+          {' '}<b>{GROUPS.purchase}</b> (purchasing), <b>{GROUPS.stores}</b> (stock and warehouses), <b>{GROUPS.finance}</b> (accounts) and <b>{GROUPS.sales}</b> (customers and sales)</li>
         <li>list permissions so each group only opens its own ERP data, and the site owners can open everything</li>
       </ul>
       <p style={{ margin: '0 0 16px' }}>It takes a few minutes and is safe to run again; existing data is kept.</p>
@@ -108,7 +113,8 @@ function NoAccess({ user }) {
         <li><b>{GROUPS.staff}</b>: HR without payroll</li>
         <li><b>{GROUPS.purchase}</b>: suppliers, purchase requests and orders, supplier invoices</li>
         <li><b>{GROUPS.stores}</b>: products, stock, warehouses, goods receipts</li>
-        <li><b>{GROUPS.finance}</b>: accounts, journals, cash &amp; bank, fixed expenses, reports, supplier invoices</li>
+        <li><b>{GROUPS.finance}</b>: accounts, journals, cash &amp; bank, fixed expenses, reports, supplier and sales invoices</li>
+        <li><b>{GROUPS.sales}</b>: customers, CRM leads, quotations, sales orders, sales invoices and receipts</li>
       </ul>
     </Message>
   );
@@ -132,6 +138,10 @@ const erpRoutes = [
   ['/finance/cash-bank', CashBankPage, 'FIN_CASH'], ['/finance/journal', JournalEntriesPage, 'FIN_JV'],
   ['/finance/payable', APInvoicesPage, 'FIN_AP'], ['/finance/fixed-expenses', FixedExpensesWithMenu, 'FIN_FXE'],
   ['/finance/accounts', ChartOfAccountsPage, 'FIN_COA'], ['/finance/reports', FinancialReportsPage, 'FIN_RPT'],
+  ['/finance/receivable', SalesInvoicesPage, 'FIN_AR'],
+  ['/sales/customers', CustomersPage, 'SALES_CUST'], ['/sales/crm', CRMPage, 'SALES_CRM'],
+  ['/sales/quotations', SalesQuotationsPage, 'SALES_QT'], ['/sales/orders', SalesOrdersPage, 'SALES_SO'],
+  ['/sales/invoices', SalesInvoicesPage, 'SALES_INV'],
 ];
 
 function ErpRoutes({ user }) {
