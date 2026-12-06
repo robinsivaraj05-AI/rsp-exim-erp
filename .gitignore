@@ -38,3 +38,6 @@ microsoft-integration/teams-app/*.zip
 
 # SharePoint web part build output
 sharepoint-webpart/node_modules/
+
+# Built SharePoint packages (build output, not source)
+*.sppkg
