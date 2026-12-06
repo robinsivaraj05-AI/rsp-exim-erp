@@ -64,7 +64,8 @@ export const AuthProvider = ({ children, initialUser = null }) => {
     return user.permissions?.[moduleCode]?.[action] === true;
   }, [user]);
 
-  const isSuperAdmin = useCallback(() => user?.roleCode === 'SUPER_ADMIN', [user]);
+  // In SharePoint the site owners act as administrators (e.g. may delete documents)
+  const isSuperAdmin = useCallback(() => user?.roleCode === 'SUPER_ADMIN' || (!!user?.isSharePoint && !!user?.isSiteOwner), [user]);
   const isAdminOrAbove = useCallback(() => ['SUPER_ADMIN', 'ADMIN'].includes(user?.roleCode), [user]);
 
   const updateUser = useCallback((updates) => {

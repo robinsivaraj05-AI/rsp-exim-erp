@@ -130,6 +130,8 @@ async function main() {
   var users = {
     owner: { id: 1, name: 'Robin Owner', email: 'owner@example.com', isOwner: true, groups: [] },
     staff: { id: 2, name: 'Sam Staff', email: 'staff@example.com', isOwner: false, groups: ['ERP HR Staff'] },
+    purchase: { id: 4, name: 'Priya Purchase', email: 'purchase@example.com', isOwner: false, groups: ['ERP Purchase'] },
+    stores: { id: 5, name: 'Sanjay Stores', email: 'stores@example.com', isOwner: false, groups: ['ERP Stores'] },
     none:  { id: 3, name: 'Guest User', email: 'guest@example.com', isOwner: false, groups: [] }
   };
   erp.mount(document.getElementById('webpart'), { preview: true, previewUser: users[who] || users.owner, seedDemo: erp.seedDemoData, height: 'fill' });

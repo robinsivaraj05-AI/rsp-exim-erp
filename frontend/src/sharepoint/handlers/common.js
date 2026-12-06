@@ -1,10 +1,11 @@
-// Shared endpoints the HR pages use: departments, notifications, audit log,
+// Shared endpoints the pages use: departments, notifications, audit log,
 // global search and the signed-in user's profile.
 import { ok1, like, nowIso, byId, parallel } from '../core';
 
 // GET /master/departments (Style 1)
 async function getDepartments({ db }) {
-  const [depts, emps] = await Promise.all([db.all('departments', {}, { orderBy: 'dept_code' }), db.all('employees', { is_active: 1 })]);
+  // Only HR can read employees; others get the departments without head counts
+  const [depts, emps] = await Promise.all([db.all('departments', {}, { orderBy: 'dept_code' }), db.all('employees', { is_active: 1 }).catch(() => [])]);
   const map = byId(depts);
   const counts = new Map();
   for (const e of emps) counts.set(e.department_id, (counts.get(e.department_id) || 0) + 1);
@@ -42,15 +43,39 @@ async function getAuditLogs({ db, query }) {
   return ok1({ logs, pagination: { total: rows.length, page: p, limit: l, totalPages: Math.ceil(rows.length / l) } });
 }
 
-// Only HR data exists in SharePoint mode, so search covers employees
-async function search({ db, query }) {
+// Search what the person may see: employees, suppliers, products, purchase orders
+const may = (user, mod) => user?.permissions?.[mod]?.view === true;
+
+async function search({ db, query, user }) {
   const q = String(query.q || '').trim();
   if (q.length < 2) return ok1({ results: [] });
-  const [emps, depts] = await Promise.all([db.all('employees'), db.departments()]);
-  const results = emps
-    .filter((e) => [e.full_name, e.employee_code, e.email].some((v) => like(v, q)))
-    .slice(0, 20)
-    .map((e) => ({ id: e.id, type: 'employee', title: e.full_name, subtitle: `Employee · ${depts.get(e.department_id)?.dept_name || ''} · ${e.employee_code}`, link: `/hr/employees/${e.id}` }));
+  const results = [];
+  if (may(user, 'SUPPLIER') || may(user, 'PUR_PO')) {
+    const suppliers = await db.all('suppliers');
+    if (may(user, 'SUPPLIER')) {
+      results.push(...suppliers.filter((s) => like(s.company_name, q) || like(s.email, q) || like(s.supplier_code, q)).slice(0, 5)
+        .map((s) => ({ id: s.id, type: 'supplier', title: s.company_name, subtitle: `Supplier · ${s.email || ''}`, link: '/suppliers' })));
+    }
+    if (may(user, 'PUR_PO')) {
+      const byId = new Map(suppliers.map((s) => [s.id, s]));
+      results.push(...(await db.all('purchase_orders'))
+        .filter((po) => like(po.po_number, q) || like(byId.get(po.supplier_id)?.company_name, q)).slice(0, 5)
+        .map((po) => ({ id: po.id, type: 'purchase_order', title: po.po_number, subtitle: `Purchase Order · ${byId.get(po.supplier_id)?.company_name || ''} · ${po.status}`, link: '/purchase/orders' })));
+    }
+  }
+  if (may(user, 'INV_PROD')) {
+    const [products, cats] = await Promise.all([db.all('products'), db.all('product_categories')]);
+    const catName = new Map(cats.map((c) => [c.id, c.category_name]));
+    results.push(...products.filter((p) => like(p.product_name, q) || like(p.product_code, q)).slice(0, 5)
+      .map((p) => ({ id: p.id, type: 'product', title: p.product_name, subtitle: `Product · ${p.product_code || ''} · ${catName.get(p.category_id) || ''}`, link: '/inventory/products' })));
+  }
+  if (may(user, 'HR_EMP')) {
+    const [emps, depts] = await Promise.all([db.all('employees'), db.departments()]);
+    results.push(...emps
+      .filter((e) => [e.full_name, e.employee_code, e.email].some((v) => like(v, q)))
+      .slice(0, 20)
+      .map((e) => ({ id: e.id, type: 'employee', title: e.full_name, subtitle: `Employee · ${depts.get(e.department_id)?.dept_name || ''} · ${e.employee_code}`, link: `/hr/employees/${e.id}` })));
+  }
   return ok1({ results, query: q });
 }
 

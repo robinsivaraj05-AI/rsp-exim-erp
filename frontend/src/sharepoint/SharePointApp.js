@@ -1,4 +1,5 @@
-// The ERP as it runs inside SharePoint: HR & Payroll pages, data in lists.
+// The ERP as it runs inside SharePoint: HR & Payroll, Purchase and Inventory
+// pages, with the data in SharePoint lists.
 import React, { useEffect, useState } from 'react';
 import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
@@ -12,6 +13,15 @@ import EmployeeProfilePage from '../pages/hr/EmployeeProfilePage';
 import OrgStructurePage from '../pages/hr/OrgStructurePage';
 import OrgChartPage from '../pages/hr/OrgChartPage';
 import FinalSettlementPage from '../pages/hr/FinalSettlementPage';
+import SuppliersPage from '../pages/purchase/SuppliersPage';
+import PurchaseRFQPage from '../pages/purchase/PurchaseRFQPage';
+import PurchaseRequestsPage from '../pages/purchase/PurchaseRequestsPage';
+import PurchaseOrdersPage from '../pages/purchase/PurchaseOrdersPage';
+import APInvoicesPage from '../pages/purchase/APInvoicesPage';
+import ProductsPage from '../pages/inventory/ProductsPage';
+import StockPage from '../pages/inventory/StockPage';
+import StockBalancesPage from '../pages/inventory/StockBalancesPage';
+import WarehousesPage from '../pages/inventory/WarehousesPage';
 import { startRuntime, refreshSetup, getRuntime } from './runtime';
 import { provision } from './provision';
 import { GROUPS } from './schema';
@@ -41,7 +51,7 @@ export function SetupScreen({ onDone, again = false }) {
     return (
       <Message title="The ERP is not set up on this site yet">
         A site owner needs to open this page once and click <b>Set up ERP lists</b>. After that, people in the
-        groups <b>{GROUPS.managers}</b> or <b>{GROUPS.staff}</b> can use the ERP here.
+        ERP groups (<b>{GROUPS.managers}</b>, <b>{GROUPS.staff}</b>, <b>{GROUPS.purchase}</b>, <b>{GROUPS.stores}</b>) can use the ERP here.
       </Message>
     );
   }
@@ -61,8 +71,9 @@ export function SetupScreen({ onDone, again = false }) {
       <p style={{ margin: '0 0 10px' }}>This creates, in this site:</p>
       <ul style={{ margin: '0 0 12px 18px', padding: 0 }}>
         <li>the ERP lists (employees, attendance, leave, payroll, …) and the <b>ERP Files</b> library</li>
-        <li>two SharePoint groups: <b>{GROUPS.managers}</b> (everything, including payroll) and <b>{GROUPS.staff}</b> (no payroll)</li>
-        <li>list permissions so only those groups and the site owners can open ERP data</li>
+        <li>SharePoint groups: <b>{GROUPS.managers}</b> (HR including payroll), <b>{GROUPS.staff}</b> (HR without payroll),
+          {' '}<b>{GROUPS.purchase}</b> (purchasing) and <b>{GROUPS.stores}</b> (stock and warehouses)</li>
+        <li>list permissions so each group only opens its own ERP data, and the site owners can open everything</li>
       </ul>
       <p style={{ margin: '0 0 16px' }}>It takes a few minutes and is safe to run again; existing data is kept.</p>
       {state.running || state.percent > 0 ? (
@@ -84,26 +95,38 @@ export function SetupScreen({ onDone, again = false }) {
 function NoAccess({ user }) {
   return (
     <Message title="You don't have access to the ERP yet">
-      You are signed in as <b>{user.email}</b>. Ask the site owner to add you to <b>{GROUPS.managers}</b> (HR &amp; Payroll)
-      or <b>{GROUPS.staff}</b> (HR without payroll) in <i>Site settings → People and groups</i>, then reload this page.
+      You are signed in as <b>{user.email}</b>. Ask the site owner to add you to one of these groups in
+      {' '}<i>Site settings → People and groups</i>, then reload this page:
+      <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
+        <li><b>{GROUPS.managers}</b>: HR &amp; Payroll</li>
+        <li><b>{GROUPS.staff}</b>: HR without payroll</li>
+        <li><b>{GROUPS.purchase}</b>: suppliers, purchase requests and orders, supplier invoices</li>
+        <li><b>{GROUPS.stores}</b>: products, stock, warehouses, goods receipts</li>
+      </ul>
     </Message>
   );
 }
 
 // [path, page, module the user needs]
-const hrRoutes = [
+const erpRoutes = [
   ['/hr/employees', EmployeesPage, 'HR_EMP'], ['/hr/employees/:id', EmployeeProfilePage, 'HR_EMP'],
   ['/hr/attendance', AttendancePage, 'HR_ATT'], ['/hr/leave', LeavePage, 'HR_LEAVE'], ['/hr/payroll', PayrollPage, 'HR_PAY'],
   ['/hr/harmonogram', HarmonogramPage, 'HR_EMP'], ['/hr/org-structure', OrgStructurePage, 'HR_ORG'],
   ['/hr/org-chart', OrgChartPage, 'HR_ORG'], ['/hr/final-settlement', FinalSettlementPage, 'HR_PAY'],
+  ['/suppliers', SuppliersPage, 'SUPPLIER'], ['/purchase/rfq', PurchaseRFQPage, 'PUR_REQ'],
+  ['/purchase/requests', PurchaseRequestsPage, 'PUR_REQ'], ['/purchase/orders', PurchaseOrdersPage, 'PUR_PO'],
+  ['/purchase/invoices', APInvoicesPage, 'PUR_INV'], ['/purchase/payments', APInvoicesPage, 'PUR_INV'],
+  ['/inventory/products', ProductsPage, 'INV_PROD'], ['/inventory/stock', StockPage, 'INV_STK'],
+  ['/inventory/movements', StockPage, 'INV_STK'], ['/inventory/stock-balances', StockBalancesPage, 'INV_STK'],
+  ['/inventory/warehouses', WarehousesPage, 'INV_WHSE'],
 ];
 
 function ErpRoutes({ user }) {
-  const allowed = hrRoutes.filter(([, , mod]) => user.permissions[mod]?.view);
+  const allowed = erpRoutes.filter(([, , mod]) => user.permissions[mod]?.view);
   return (
     <Routes>
       {allowed.map(([path, Page]) => <Route key={path} path={path} element={<Page />} />)}
-      {user.isSiteOwner && <Route path="/erp-setup" element={<SetupScreen again onDone={() => { window.location.hash = '#/hr/employees'; }} />} />}
+      {user.isSiteOwner && <Route path="/erp-setup" element={<SetupScreen again onDone={() => { window.location.hash = '#/'; }} />} />}
       <Route path="*" element={<Navigate to={allowed[0]?.[0] || '/hr/employees'} replace />} />
     </Routes>
   );

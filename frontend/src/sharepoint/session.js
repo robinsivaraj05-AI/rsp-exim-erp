@@ -1,29 +1,59 @@
 // Who is signed in, and what may they do?
 // The SharePoint user is the ERP user: no separate password or login page.
-// Roles come from SharePoint groups:
-//   site owners       → everything in HR & Payroll, plus "Set up ERP lists"
+// Roles come from SharePoint groups (a person can be in several):
+//   site owners       → everything, plus "Set up ERP lists" and deleting documents
 //   ERP HR Managers   → everything in HR & Payroll
 //   ERP HR Staff      → employees, org chart, attendance, leave (no payroll)
+//   ERP Purchase      → suppliers, RFQs, requests, orders, receipts, invoices,
+//                       payments; products; stock and warehouses read-only
+//   ERP Stores        → products, warehouses, stock, issue slips, goods
+//                       receipts; the rest of Purchase read-only
 import { GROUPS } from './schema';
 import { nowIso } from './core';
 
 const ALL = { view: true, create: true, edit: true, delete: true, approve: true, export: true };
+const WORK = { view: true, create: true, edit: true, delete: false, approve: true, export: true };
+const VIEW = { view: true, create: false, edit: false, delete: false, approve: false, export: true };
 const HR_MODULES = ['HR', 'HR_EMP', 'HR_ORG', 'HR_ATT', 'HR_LEAVE', 'HR_PAY'];
+const PURCHASE_MODULES = ['PURCHASE', 'SUPPLIER', 'PUR_REQ', 'PUR_PO', 'PUR_GRN', 'PUR_INV'];
+const INVENTORY_MODULES = ['INVENTORY', 'INV_PROD', 'INV_STK', 'INV_WHSE'];
+
+// Give the higher of two permission sets (someone in two groups gets both)
+function grant(perms, modules, level) {
+  for (const m of modules) {
+    const cur = perms[m] || {};
+    perms[m] = Object.fromEntries(Object.keys(ALL).map((k) => [k, !!(cur[k] || level[k])]));
+  }
+}
 
 export function permissionsFor({ isOwner, groups }) {
   const perms = {};
-  const isManager = isOwner || groups.includes(GROUPS.managers);
-  const isStaff = groups.includes(GROUPS.staff);
-  if (isManager) for (const m of HR_MODULES) perms[m] = { ...ALL };
-  else if (isStaff) for (const m of HR_MODULES.filter((x) => x !== 'HR_PAY')) perms[m] = { ...ALL };
+  const inGroup = (g) => groups.includes(g);
+  if (isOwner) {
+    grant(perms, [...HR_MODULES, ...PURCHASE_MODULES, ...INVENTORY_MODULES], ALL);
+    return perms;
+  }
+  if (inGroup(GROUPS.managers)) grant(perms, HR_MODULES, ALL);
+  if (inGroup(GROUPS.staff)) grant(perms, HR_MODULES.filter((x) => x !== 'HR_PAY'), ALL);
+  if (inGroup(GROUPS.purchase)) {
+    grant(perms, PURCHASE_MODULES, WORK);
+    grant(perms, ['INVENTORY', 'INV_PROD'], { ...WORK, approve: false });
+    grant(perms, ['INV_STK', 'INV_WHSE'], VIEW);
+  }
+  if (inGroup(GROUPS.stores)) {
+    grant(perms, INVENTORY_MODULES, WORK);
+    grant(perms, ['PUR_GRN'], WORK);
+    grant(perms, ['PURCHASE', 'SUPPLIER', 'PUR_REQ', 'PUR_PO', 'PUR_INV'], VIEW);
+  }
   return perms;
 }
 
 export function roleOf({ isOwner, groups }) {
   if (isOwner) return { roleCode: 'SP_OWNER', roleName: 'Site owner' };
-  if (groups.includes(GROUPS.managers)) return { roleCode: 'HR_MANAGER', roleName: GROUPS.managers };
-  if (groups.includes(GROUPS.staff)) return { roleCode: 'HR_STAFF', roleName: GROUPS.staff };
-  return { roleCode: 'NONE', roleName: 'No ERP access' };
+  const mine = [GROUPS.managers, GROUPS.staff, GROUPS.purchase, GROUPS.stores].filter((g) => groups.includes(g));
+  if (!mine.length) return { roleCode: 'NONE', roleName: 'No ERP access' };
+  const code = { [GROUPS.managers]: 'HR_MANAGER', [GROUPS.staff]: 'HR_STAFF', [GROUPS.purchase]: 'PURCHASE', [GROUPS.stores]: 'STORES' };
+  return { roleCode: code[mine[0]], roleName: mine.join(', ') };
 }
 
 export function buildUser({ id, name, email, isOwner, groups }) {

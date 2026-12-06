@@ -1,4 +1,7 @@
-// Sample people for the local preview (never written to SharePoint).
+// Sample data for the local preview (never written to SharePoint).
+import purchase from './handlers/purchase';
+import inventory from './handlers/inventory';
+
 export async function seedDemoData(db) {
   const people = [
     ['Aisha Khan', 'HR Manager', 3, 9000, 4000, 1000],
@@ -26,4 +29,47 @@ export async function seedDemoData(db) {
   await db.insert('org_chart_nodes', { employee_id: 'EMP-00001', employee_name: 'Aisha Khan', designation: 'HR Manager', department: 'Human Resources', hr_employee_id: ids[0], reporting_manager_id: ceo.id, employee_status: 'active', sort_order: 1 });
   await db.insert('org_chart_nodes', { employee_id: 'EMP-00002', employee_name: 'Rahul Menon', designation: 'Accountant', department: 'Finance & Accounts', hr_employee_id: ids[1], reporting_manager_id: ceo.id, employee_status: 'active', sort_order: 2 });
   await db.insert('leave_requests', { request_number: 'LVE-00001', employee_id: ids[2], leave_type_id: 1, start_date: '2026-12-21', end_date: '2026-12-31', days_requested: 11, reason: 'Year-end holiday', status: 'pending', created_at: new Date().toISOString() });
+
+  await seedPurchaseDemo(db);
+}
+
+// Suppliers, products, an approved and received order, and an issue slip,
+// created through the same handlers the screens use
+export async function seedPurchaseDemo(db) {
+  const user = { id: 1, username: 'owner@example.com' };
+  const call = (fn, body = {}, params = {}) => fn({ db, body, params, query: {}, user });
+  const sup = [];
+  for (const [company_name, contact_person, city, supplier_type] of [
+    ['Gulf Lift Components LLC', 'Ahmed Saleh', 'Dubai', 'local'],
+    ['Shanghai Elevator Parts Co.', 'Chen Hao', 'Shanghai', 'manufacturer'],
+    ['Emirates Steel Wire Trading', 'Ravi Nair', 'Sharjah', 'trader'],
+  ]) sup.push((await call(purchase.createSupplier, { company_name, contact_person, city, supplier_type, email: `${contact_person.split(' ')[0].toLowerCase()}@example.com` })).data);
+  const cats = await db.all('product_categories');
+  const spare = cats.find((c) => c.category_code === 'SPARE')?.id, raw = cats.find((c) => c.category_code === 'RAW')?.id;
+  const prods = [];
+  for (const [product_name, category_id, cost_price, reorder_level] of [
+    ['Door Operator Motor', spare, 1850, 2], ['Steel Hoist Rope 10mm (m)', raw, 14, 200], ['Landing Push Button', spare, 65, 20], ['Guide Shoe Insert', spare, 38, 30],
+  ]) prods.push((await call(inventory.createProduct, { product_name, category_id, cost_price, selling_price: Math.round(cost_price * 1.4), reorder_level, product_type: 'raw_material' })).data);
+
+  const po = (await call(purchase.createPurchaseOrder, {
+    supplier_id: sup[0].id, po_date: '2026-11-20', delivery_date: '2026-12-01', lines: [
+      { item_description: 'Door Operator Motor', item_code: prods[0].product_code, quantity: 4, unit_price: 1850 },
+      { item_description: 'Landing Push Button', item_code: prods[2].product_code, quantity: 50, unit_price: 65 },
+    ],
+  })).data;
+  await call(purchase.approvePurchaseOrder, { action: 'approve' }, { id: po.id });
+  const lines = (await call(purchase.getPOLines, {}, { poId: po.id })).data;
+  await call(purchase.createGRN, {
+    po_id: po.id, grn_date: '2026-12-02', delivery_note: 'DN-4471',
+    lines: lines.map((l) => ({ po_line_id: l.id, item_description: l.item_description, item_code: l.item_code, quantity_ordered: l.quantity, quantity_received: l.quantity, quantity_rejected: l.line_no === 2 ? 2 : 0, unit_price: l.unit_price })),
+  });
+  await call(purchase.createPurchaseOrder, {
+    supplier_id: sup[2].id, po_date: '2026-12-04', lines: [{ item_description: 'Steel Hoist Rope 10mm (m)', item_code: prods[1].product_code, quantity: 600, unit_price: 14 }],
+  });
+  await call(purchase.createPurchaseRequest, {
+    request_date: '2026-12-05', purpose: 'Spares for Al Barsha tower maintenance', priority: 'high',
+    lines: [{ item_description: 'Guide Shoe Insert', item_code: prods[3].product_code, quantity: 40, estimated_price: 38 }],
+  });
+  const wh = (await db.all('warehouses')).sort((a, b) => a.id - b.id)[0];
+  await call(inventory.createIssueSlip, { issued_to: 'Aisha Khan', department: 'Installation', project_ref: 'PRJ-BARSHA', warehouse_id: wh.id, lines: [{ product_id: prods[2].id, quantity: 6 }] });
 }

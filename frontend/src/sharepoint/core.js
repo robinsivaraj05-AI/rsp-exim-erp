@@ -104,7 +104,12 @@ export function makeDb(store) {
     },
     // generateDocNumber('LVE') → 'LVE-00001'
     async docNumber(type) {
-      const seq = await store.nextSequence(type);
+      let seq = await store.nextSequence(type);
+      if (!seq) {
+        // Unknown type: start a sequence for it rather than repeat TYPE-00001
+        await store.insert('document_sequences', { doc_type: type, prefix: type, current_number: 0, padding_length: 5 });
+        seq = await store.nextSequence(type);
+      }
       if (!seq) return `${type}-00001`;
       return `${seq.prefix}-${String(seq.number).padStart(seq.padding || 5, '0')}`;
     },

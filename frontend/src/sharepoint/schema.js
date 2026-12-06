@@ -20,6 +20,7 @@
 //   common  – everyone in an ERP group
 //   hr      – ERP HR Managers + ERP HR Staff
 //   payroll – ERP HR Managers only (salaries, payroll, settlements, costs)
+//   supply  – ERP Purchase + ERP Stores (purchase and inventory)
 // ============================================================
 
 export const LIST_PREFIX = 'ERP ';
@@ -262,6 +263,222 @@ const T = {
     index: ['settlement_id'],
     defaults: { amount: 0 },
   },
+  // ── Purchase (access: supply = ERP Purchase + ERP Stores) ─────────────────
+  suppliers: {
+    title: 'Suppliers', access: 'supply',
+    cols: {
+      supplier_code: 't', company_name: 't', contact_person: 't', email: 't', phone: 't', mobile: 't', website: 't',
+      address_line1: 't', address_line2: 't', city: 't', state_province: 't', postal_code: 't', country_code: 't',
+      tax_id: 't', currency_code: 't', payment_terms: 'num', credit_limit: 'num',
+      bank_name: 't', bank_account: 't', iban: 't', swift_code: 't',
+      supplier_type: 't', rating: 'num', is_active: 'b', notes: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['supplier_code', 'is_active'],
+    defaults: { currency_code: 'AED', payment_terms: 30, credit_limit: 0, supplier_type: 'trader', rating: 3, is_active: 1 },
+  },
+  supplier_contacts: {
+    title: 'Supplier Contacts', access: 'supply',
+    cols: { supplier_id: 'num', full_name: 't', designation: 't', email: 't', phone: 't', mobile: 't', is_primary: 'b', created_at: 'dt' },
+    index: ['supplier_id'],
+    defaults: { is_primary: 0 },
+  },
+  supplier_performance: {
+    title: 'Supplier Performance', access: 'supply',
+    cols: {
+      supplier_id: 'num', total_orders: 'num', total_order_value: 'num', on_time_deliveries: 'num', late_deliveries: 'num',
+      rejected_items: 'num', avg_lead_time_days: 'num', last_order_date: 'd', last_payment_date: 'd', outstanding_balance: 'num', updated_at: 'dt',
+    },
+    index: ['supplier_id'],
+    defaults: { total_orders: 0, total_order_value: 0, on_time_deliveries: 0, late_deliveries: 0, rejected_items: 0, outstanding_balance: 0 },
+  },
+  purchase_requests: {
+    title: 'Purchase Requests', access: 'supply',
+    cols: {
+      request_number: 't', request_date: 'd', required_date: 'd', department_id: 'num', requested_by: 'num', purpose: 'n',
+      priority: 't', status: 't', total_amount: 'num', currency_code: 't', approved_by: 'num', approved_at: 'dt',
+      rejection_reason: 'n', notes: 'n', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['request_number', 'status'],
+    defaults: { priority: 'normal', status: 'draft', total_amount: 0, currency_code: 'AED' },
+  },
+  purchase_request_lines: {
+    title: 'Purchase Request Lines', access: 'supply',
+    cols: { request_id: 'num', line_no: 'num', item_description: 'n', item_code: 't', quantity: 'num', unit_id: 'num', estimated_price: 'num', notes: 'n' },
+    index: ['request_id'],
+    defaults: { line_no: 1, estimated_price: 0 },
+  },
+  rfqs: {
+    title: 'RFQs', access: 'supply',
+    cols: {
+      rfq_number: 't', rfq_date: 'd', valid_until: 'd', request_id: 'num', currency_code: 't', status: 't', notes: 'n',
+      raised_by: 't', sent_at: 'dt', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['rfq_number', 'status'],
+    defaults: { currency_code: 'AED', status: 'draft' },
+  },
+  rfq_lines: {
+    title: 'RFQ Lines', access: 'supply',
+    cols: { rfq_id: 'num', line_no: 'num', item_description: 'n', item_code: 't', quantity: 'num', estimated_price: 'num', unit_id: 'num', notes: 'n' },
+    index: ['rfq_id'],
+    defaults: { line_no: 1 },
+  },
+  rfq_suppliers: {
+    title: 'RFQ Suppliers', access: 'supply',
+    cols: { rfq_id: 'num', supplier_id: 'num', sent_at: 'dt', responded_at: 'dt', status: 't' },
+    index: ['rfq_id', 'supplier_id'],
+    defaults: { status: 'pending' },
+  },
+  purchase_orders: {
+    title: 'Purchase Orders', access: 'supply',
+    cols: {
+      po_number: 't', po_date: 'd', delivery_date: 'd', supplier_id: 'num', quotation_id: 'num', request_id: 'num',
+      ship_to_address: 'n', currency_code: 't', exchange_rate: 'num', subtotal: 'num', discount_amount: 'num', tax_amount: 'num',
+      shipping_cost: 'num', other_charges: 'num', total_amount: 'num', amount_received: 'num', amount_billed: 'num', amount_paid: 'num',
+      payment_terms: 'num', status: 't', approval_status: 't', approved_by: 'num', approved_at: 'dt',
+      notes: 'n', terms_conditions: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['po_number', 'supplier_id', 'status'],
+    defaults: {
+      currency_code: 'AED', exchange_rate: 1, subtotal: 0, discount_amount: 0, tax_amount: 0, shipping_cost: 0, other_charges: 0,
+      total_amount: 0, amount_received: 0, amount_billed: 0, amount_paid: 0, payment_terms: 30, status: 'draft', approval_status: 'pending',
+    },
+  },
+  purchase_order_lines: {
+    title: 'Purchase Order Lines', access: 'supply',
+    cols: {
+      po_id: 'num', quotation_line_id: 'num', line_no: 'num', item_description: 'n', item_code: 't', quantity: 'num',
+      quantity_received: 'num', quantity_billed: 'num', unit_id: 'num', unit_price: 'num', discount_pct: 'num', tax_rate_id: 'num',
+      tax_amount: 'num', account_id: 'num', cost_center_id: 'num', notes: 'n',
+    },
+    index: ['po_id'],
+    defaults: { line_no: 1, quantity_received: 0, quantity_billed: 0, unit_price: 0, discount_pct: 0, tax_amount: 0 },
+  },
+  goods_receipts: {
+    title: 'Goods Receipts', access: 'supply',
+    cols: {
+      grn_number: 't', grn_date: 'd', po_id: 'num', supplier_id: 'num', received_by: 'num', warehouse_id: 'num',
+      delivery_note: 't', invoice_ref: 't', total_received: 'num', status: 't', notes: 'n', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['grn_number', 'po_id'],
+    defaults: { total_received: 0, status: 'draft' },
+  },
+  goods_receipt_lines: {
+    title: 'Goods Receipt Lines', access: 'supply',
+    cols: {
+      grn_id: 'num', product_id: 'num', po_line_id: 'num', line_no: 'num', item_description: 'n', item_code: 't',
+      quantity_ordered: 'num', quantity_received: 'num', quantity_rejected: 'num', unit_id: 'num', unit_price: 'num',
+      batch_number: 't', expiry_date: 'd', condition_notes: 'n',
+    },
+    index: ['grn_id', 'po_line_id'],
+    defaults: { line_no: 1, quantity_rejected: 0, unit_price: 0 },
+  },
+  supplier_invoices: {
+    title: 'Supplier Invoices', access: 'supply',
+    cols: {
+      invoice_number: 't', supplier_inv_no: 't', invoice_date: 'd', due_date: 'd', supplier_id: 'num', po_id: 'num', grn_id: 'num',
+      currency_code: 't', exchange_rate: 'num', subtotal: 'num', discount_amount: 'num', tax_amount: 'num', total_amount: 'num',
+      amount_paid: 'num', status: 't', journal_entry_id: 'num', notes: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['invoice_number', 'supplier_id', 'po_id', 'grn_id', 'status'],
+    defaults: { currency_code: 'AED', exchange_rate: 1, subtotal: 0, discount_amount: 0, tax_amount: 0, total_amount: 0, amount_paid: 0, status: 'draft' },
+  },
+  supplier_invoice_lines: {
+    title: 'Supplier Invoice Lines', access: 'supply',
+    cols: {
+      invoice_id: 'num', po_line_id: 'num', line_no: 'num', item_description: 'n', item_code: 't', quantity: 'num', unit_id: 'num',
+      unit_price: 'num', discount_pct: 'num', tax_rate_id: 'num', tax_amount: 'num', account_id: 'num', cost_center_id: 'num',
+    },
+    index: ['invoice_id'],
+    defaults: { line_no: 1, unit_price: 0, discount_pct: 0, tax_amount: 0 },
+  },
+  supplier_payments: {
+    title: 'Supplier Payments', access: 'supply',
+    cols: {
+      payment_number: 't', payment_date: 'd', supplier_id: 'num', bank_account_id: 'num', currency_code: 't', exchange_rate: 'num',
+      amount: 'num', payment_method: 't', reference_no: 't', cheque_no: 't', status: 't', journal_entry_id: 'num', notes: 'n',
+      created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['payment_number', 'supplier_id'],
+    defaults: { currency_code: 'AED', exchange_rate: 1, payment_method: 'bank_transfer', status: 'draft' },
+  },
+  supplier_payment_allocations: {
+    title: 'Supplier Payment Allocations', access: 'supply',
+    cols: { payment_id: 'num', invoice_id: 'num', allocated_amount: 'num', created_at: 'dt' },
+    index: ['payment_id', 'invoice_id'],
+  },
+
+  // ── Inventory (access: supply) ────────────────────────────────────────────
+  product_categories: {
+    title: 'Product Categories', access: 'supply',
+    cols: { category_code: 't', category_name: 't', parent_id: 'num', description: 'n', is_active: 'b', created_at: 'dt' },
+    index: ['category_code'],
+    defaults: { is_active: 1 },
+  },
+  products: {
+    title: 'Products', access: 'supply',
+    cols: {
+      product_code: 't', product_name: 't', description: 'n', category_id: 'num', unit_id: 'num', barcode: 't', hs_code: 't',
+      product_type: 't', cost_price: 'num', selling_price: 'num', currency_code: 't', track_inventory: 'b',
+      reorder_level: 'num', reorder_qty: 'num', min_stock: 'num', max_stock: 'num',
+      weight_kg: 'num', length_cm: 'num', width_cm: 'num', height_cm: 'num',
+      is_active: 'b', image_url: 't', notes: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['product_code', 'category_id', 'is_active'],
+    defaults: {
+      product_type: 'finished_good', cost_price: 0, selling_price: 0, currency_code: 'AED', track_inventory: 1,
+      reorder_level: 0, reorder_qty: 0, min_stock: 0, max_stock: 0, is_active: 1,
+    },
+  },
+  warehouses: {
+    title: 'Warehouses', access: 'supply',
+    cols: {
+      warehouse_code: 't', warehouse_name: 't', warehouse_type: 't', address: 'n', city: 't', country_code: 't',
+      manager_id: 'num', is_active: 'b', notes: 'n', created_at: 'dt',
+    },
+    index: ['warehouse_code'],
+    defaults: { warehouse_type: 'main', is_active: 1 },
+  },
+  stock_balances: {
+    title: 'Stock Balances', access: 'supply',
+    cols: { product_id: 'num', warehouse_id: 'num', location_id: 'num', quantity: 'num', reserved_qty: 'num', avg_cost: 'num', last_movement: 'dt' },
+    index: ['product_id', 'warehouse_id'],
+    defaults: { quantity: 0, reserved_qty: 0, avg_cost: 0 },
+  },
+  stock_movements: {
+    title: 'Stock Movements', access: 'supply',
+    cols: {
+      movement_number: 't', movement_date: 'dt', movement_type: 't', product_id: 'num', from_warehouse_id: 'num', to_warehouse_id: 'num',
+      from_location_id: 'num', to_location_id: 'num', quantity: 'num', unit_cost: 'num', batch_number: 't', expiry_date: 'd',
+      reference_type: 't', reference_id: 'num', reference_number: 't', notes: 'n', created_by: 'num', created_at: 'dt',
+    },
+    index: ['movement_number', 'product_id', 'from_warehouse_id', 'to_warehouse_id'],
+    defaults: { unit_cost: 0 },
+  },
+  stock_adjustments: {
+    title: 'Stock Adjustments', access: 'supply',
+    cols: {
+      adjustment_number: 't', adjustment_date: 'd', warehouse_id: 'num', reason: 't', status: 't', total_variance: 'num',
+      journal_entry_id: 'num', approved_by: 'num', approved_at: 'dt', notes: 'n', created_by: 'num', created_at: 'dt',
+    },
+    index: ['adjustment_number'],
+    defaults: { status: 'draft', total_variance: 0 },
+  },
+  issue_slips: {
+    title: 'Issue Slips', access: 'supply',
+    cols: {
+      issue_number: 't', issue_date: 'd', issued_to: 't', department: 't', purpose: 'n', warehouse_id: 'num', project_ref: 't',
+      authorized_by: 't', notes: 'n', status: 't', total_value: 'num', return_remarks: 'n', returned_at: 'dt', returned_by: 'num',
+      created_by: 'num', created_at: 'dt',
+    },
+    index: ['issue_number', 'status'],
+    defaults: { status: 'issued', total_value: 0 },
+  },
+  issue_slip_lines: {
+    title: 'Issue Slip Lines', access: 'supply',
+    cols: { slip_id: 'num', line_no: 'num', product_id: 'num', quantity: 'num', unit_cost: 'num', movement_id: 'num' },
+    index: ['slip_id'],
+    defaults: { line_no: 1, unit_cost: 0 },
+  },
 };
 
 export const TABLES = T;
@@ -274,6 +491,8 @@ export const FILES_LIBRARY = 'ERP Files';
 export const GROUPS = {
   managers: 'ERP HR Managers',
   staff: 'ERP HR Staff',
+  purchase: 'ERP Purchase',
+  stores: 'ERP Stores',
 };
 
 // ── Starting data (same as the MySQL seed scripts) ──────────────────────────
@@ -294,7 +513,27 @@ export const SEED = {
     { doc_type: 'EMP', prefix: 'EMP', padding_length: 5 },
     { doc_type: 'LVE', prefix: 'LVE', padding_length: 5 },
     { doc_type: 'EXP', prefix: 'EXP', padding_length: 5 },
+    ...[
+      ['SUP', 'SUP'], ['PR', 'PR'], ['RFQ', 'RFQ'], ['PO', 'PO'], ['GRN', 'GRN'], ['API', 'API'], ['SPY', 'SPY'],
+      ['PROD_CODE', 'PRD'], ['WH', 'WH'], ['MOV', 'MOV'], ['ISS', 'ISS'], ['ADJ', 'ADJ'],
+    ].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 5 })),
   ],
+
+  product_categories: [
+    ['RAW', 'Raw Materials', 'Input materials used in production'],
+    ['FG', 'Finished Goods', 'Ready-to-sell products'],
+    ['SEMI', 'Semi-Finished', 'Work-in-progress items'],
+    ['CONS', 'Consumables', 'Office and operational consumables'],
+    ['SPARE', 'Spare Parts', 'Machine and equipment spare parts'],
+    ['PACK', 'Packaging Materials', 'Cartons, boxes, labels'],
+  ].map(([category_code, category_name, description]) => ({ category_code, category_name, description })),
+
+  // The first warehouse is the default for goods receipts
+  warehouses: [
+    ['WH-MAIN', 'Main Warehouse - Dubai', 'main', 'Dubai'],
+    ['WH-BOND', 'Bonded Warehouse', 'bonded', 'Jebel Ali'],
+    ['WH-TRAN', 'Transit Store', 'transit', 'Dubai'],
+  ].map(([warehouse_code, warehouse_name, warehouse_type, city]) => ({ warehouse_code, warehouse_name, warehouse_type, city, country_code: 'UAE' })),
 
   // attendance_code: which attendance code an approved leave writes
   leave_types: [

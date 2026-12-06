@@ -30,6 +30,12 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   const managers = mock.groups.get('ERP HR Managers'), staff = mock.groups.get('ERP HR Staff');
   expect([...mock.lists.get('ERP Payroll Entries').roles].sort()).toEqual([3, managers].sort());
   expect([...mock.lists.get('ERP Employees').roles].sort()).toEqual([3, managers, staff].sort());
+  // Purchase and inventory lists: owners + Purchase + Stores; shared lists: every ERP group
+  const purchase = mock.groups.get('ERP Purchase'), stores = mock.groups.get('ERP Stores');
+  expect([...mock.lists.get('ERP Purchase Orders').roles].sort()).toEqual([3, purchase, stores].sort());
+  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores].sort());
+  expect(mock.lists.get('ERP Warehouses').items).toHaveLength(3);
+  expect(mock.lists.get('ERP Product Categories').items).toHaveLength(6);
   expect(mock.lists.get('ERP Attendance Codes').items).toHaveLength(14);
   expect(mock.lists.get('ERP Departments').items).toHaveLength(9);
   // Running setup again changes nothing and adds no duplicate data
@@ -93,4 +99,25 @@ test('the HR handlers run unchanged on SharePoint lists', async () => {
   const profile = await call('GET', `/hr/employees/${e.id}/profile`);
   expect(profile.status).toBe(200);
   expect((await call('GET', '/master/departments')).body.data.find((d) => d.dept_code === 'HR').employee_count).toBe(1);
+});
+
+test('the purchase and inventory handlers run on SharePoint lists', async () => {
+  await provision(sp, store);
+  user = await loadSharePointUser(sp);
+  const call = (method, path, opts = {}) => dispatch({ method, path, user, db, ...opts });
+  const sup = (await call('POST', '/purchase/suppliers', { body: { company_name: 'Gulf Lift Components' } })).body.data;
+  expect(sup.supplier_code).toBe('SUP-00001');
+  const prod = (await call('POST', '/inventory/products', { body: { product_name: 'Landing Push Button', cost_price: 65 } })).body.data;
+  expect(prod.product_code).toBe('PRD-00001');
+  const po = (await call('POST', '/purchase/orders', { body: { supplier_id: sup.id, lines: [{ item_description: 'Push button', item_code: prod.product_code, quantity: 20, unit_price: 65 }] } })).body.data;
+  await call('PATCH', `/purchase/orders/${po.id}/action`, { body: { action: 'approve' } });
+  const [line] = (await call('GET', `/purchase/orders/${po.id}/lines`)).body.data;
+  const grn = await call('POST', '/purchase/grn', { body: { po_id: po.id, lines: [{ po_line_id: line.id, item_description: line.item_description, item_code: line.item_code, quantity_ordered: 20, quantity_received: 20, unit_price: 65 }] } });
+  expect(grn.status).toBe(201);
+  const bal = (await call('GET', '/inventory/stock-balances')).body;
+  expect(bal.data[0]).toMatchObject({ quantity: 20, avg_cost: 65, warehouse_code: 'WH-MAIN' });
+  expect(bal.totals).toMatchObject({ line_count: 1, total_qty: 20, total_value: 1300 });
+  expect((await call('GET', `/purchase/orders/${po.id}`)).body.data.status).toBe('received');
+  const wh = (await call('GET', '/inventory/warehouses')).body.data.find((w) => w.warehouse_code === 'WH-MAIN');
+  expect(wh.product_count).toBe(1);
 });

@@ -1,13 +1,19 @@
 // One-time setup of the ERP in a SharePoint site (safe to run again):
 //   • one list per table, with typed and indexed columns
 //   • the "ERP Files" document library for uploads
-//   • the groups "ERP HR Managers" and "ERP HR Staff"
-//   • list permissions: payroll lists only for HR Managers (and site owners)
-//   • starting data: departments, leave types, attendance codes, payroll settings
+//   • the groups "ERP HR Managers", "ERP HR Staff", "ERP Purchase" and "ERP Stores"
+//   • list permissions: HR lists for the HR groups, payroll lists only for HR
+//     Managers, purchase and inventory lists for Purchase and Stores (site
+//     owners keep access to everything)
+//   • starting data: departments, leave types, attendance codes, payroll
+//     settings, document numbers, product categories, warehouses
 import { TABLES, SEED, listTitle, fieldName, FILES_LIBRARY, GROUPS } from './schema';
 import { encodeTitle, odataString } from './store/spClient';
 
 const ROLE_CONTRIBUTE = 3; // SP.RoleType.Contributor
+
+// Seed lists that get new rows on later setups (matched on this column)
+const SEED_KEYS = { document_sequences: 'doc_type' };
 
 const xmlEscape = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
@@ -103,23 +109,33 @@ export async function provision(sp, store, onProgress = () => {}) {
   // 2. Groups and permissions
   const managers = await ensureGroup(sp, GROUPS.managers, 'RSP EXIM ERP: full access to HR & Payroll, including salaries.');
   const staff = await ensureGroup(sp, GROUPS.staff, 'RSP EXIM ERP: employees, org chart, attendance and leave (no payroll).');
+  const purchase = await ensureGroup(sp, GROUPS.purchase, 'RSP EXIM ERP: suppliers, RFQs, purchase requests and orders, supplier invoices and payments.');
+  const stores = await ensureGroup(sp, GROUPS.stores, 'RSP EXIM ERP: products, warehouses, stock, goods receipts and issue slips.');
   report('Checked ERP groups');
   const contribute = (await sp.request(`/_api/web/roledefinitions/getbytype(${ROLE_CONTRIBUTE})?$select=Id`)).Id;
+  const groupsFor = {
+    common: [managers, staff, purchase, stores],
+    hr: [managers, staff],
+    payroll: [managers],
+    supply: [purchase, stores],
+  };
   for (const table of tables) {
-    const groups = TABLES[table].access === 'payroll' ? [managers] : [managers, staff];
+    const groups = groupsFor[TABLES[table].access] || [managers];
     await securePath(sp, `/_api/web/lists/getbytitle('${encodeTitle(listTitle(table))}')`, groups, contribute);
     report(`Secured ${listTitle(table)}`);
   }
   await securePath(sp, `/_api/web/lists/getbytitle('${encodeTitle(FILES_LIBRARY)}')`, [managers, staff], contribute);
   report('Secured ERP Files');
 
-  // 3. Starting data (only into empty lists)
+  // 3. Starting data: into empty lists, plus any missing document number types
   for (const [table, rows] of Object.entries(SEED)) {
     const existing = await store.select(table);
-    if (existing.length) continue;
-    for (const r of rows) await store.insert(table, r);
+    const key = SEED_KEYS[table];
+    if (existing.length && !key) continue;
+    const have = new Set(existing.map((r) => r[key]));
+    for (const r of rows) if (!key || !have.has(r[key])) await store.insert(table, r);
   }
   report('Added starting data');
-  return { managersGroupId: managers, staffGroupId: staff };
+  return { managersGroupId: managers, staffGroupId: staff, purchaseGroupId: purchase, storesGroupId: stores };
 }
 

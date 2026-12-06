@@ -1,19 +1,22 @@
 // Maps the ERP's API paths to the in-browser handlers.
-// The table mirrors backend/src/routes/hrRoutes.js, orgChartRoutes.js and
-// the master/search/auth routes the HR pages use, including the
-// authorize(module, action) checks.
+// The table mirrors backend/src/routes/hrRoutes.js, orgChartRoutes.js,
+// purchaseRoutes.js, inventoryRoutes.js and the master/search/auth routes the
+// pages use, including the authorize(module, action) checks. Purchase and
+// inventory use the module codes of the menu (PUR_PO, PUR_GRN, INV_STK, …).
 import hr from './handlers/hr';
 import profile from './handlers/employeeProfile';
 import harmonogram from './handlers/harmonogram';
 import org from './handlers/orgChart';
 import common from './handlers/common';
+import purchase from './handlers/purchase';
+import inventory from './handlers/inventory';
 import { HttpError } from './core';
 
 const R = [
   // [method, path, module, action, handler]
   ['GET', '/hr/dashboard', 'HR_EMP', 'view', hr.getHRDashboard],
   ['GET', '/hr/leave-types', 'HR_EMP', 'view', hr.getLeaveTypes],
-  ['GET', '/hr/employees', 'HR_EMP', 'view', hr.getEmployees],
+  ['GET', '/hr/employees', null, null, employeesOrPeople],
   ['POST', '/hr/employees', 'HR_EMP', 'create', hr.createEmployee],
   ['GET', '/hr/employees/documents/expiring', 'HR_EMP', 'view', profile.getExpiringDocuments],
   ['GET', '/hr/employees/:id', 'HR_EMP', 'view', hr.getEmployeeById],
@@ -114,6 +117,67 @@ const R = [
   ['GET', '/org-chart/export', 'HR_ORG', 'view', org.exportExcel],
   ['GET', '/org-chart/template', 'HR_ORG', 'view', org.downloadTemplate],
 
+  ['GET', '/purchase/dashboard', 'PURCHASE', 'view', purchase.getPurchaseDashboard],
+  ['GET', '/purchase/suppliers', 'SUPPLIER', 'view', purchase.getSuppliers],
+  ['GET', '/purchase/suppliers/list', 'SUPPLIER', 'view', purchase.getSuppliersList],
+  ['GET', '/purchase/suppliers/:id', 'SUPPLIER', 'view', purchase.getSupplierById],
+  ['POST', '/purchase/suppliers', 'SUPPLIER', 'create', purchase.createSupplier],
+  ['PUT', '/purchase/suppliers/:id', 'SUPPLIER', 'edit', purchase.updateSupplier],
+  ['PATCH', '/purchase/suppliers/:id/toggle', 'SUPPLIER', 'edit', purchase.toggleSupplierStatus],
+  ['DELETE', '/purchase/suppliers/:id', 'SUPPLIER', 'edit', purchase.deleteSupplier],
+  ['GET', '/purchase/requests', 'PUR_REQ', 'view', purchase.getPurchaseRequests],
+  ['POST', '/purchase/requests', 'PUR_REQ', 'create', purchase.createPurchaseRequest],
+  ['GET', '/purchase/requests/:id', 'PUR_REQ', 'view', purchase.getPurchaseRequestById],
+  ['PUT', '/purchase/requests/:id', 'PUR_REQ', 'edit', purchase.updatePurchaseRequest],
+  ['DELETE', '/purchase/requests/:id', 'PUR_REQ', 'delete', purchase.deletePurchaseRequest],
+  ['PATCH', '/purchase/requests/:id/action', 'PUR_REQ', 'approve', purchase.approvePurchaseRequest],
+  ['POST', '/purchase/requests/:id/convert-to-po', 'PUR_PO', 'create', purchase.createPOFromPR],
+  ['GET', '/purchase/orders', 'PUR_PO', 'view', purchase.getPurchaseOrders],
+  ['GET', '/purchase/orders/:id', 'PUR_PO', 'view', purchase.getPurchaseOrderById],
+  ['POST', '/purchase/orders', 'PUR_PO', 'create', purchase.createPurchaseOrder],
+  ['PUT', '/purchase/orders/:id', 'PUR_PO', 'edit', purchase.updatePurchaseOrder],
+  ['DELETE', '/purchase/orders/:id', 'PUR_PO', 'delete', purchase.deletePurchaseOrder],
+  ['PATCH', '/purchase/orders/:id/action', 'PUR_PO', 'approve', purchase.approvePurchaseOrder],
+  ['GET', '/purchase/orders/:poId/lines', 'PUR_PO', 'view', purchase.getPOLines],
+  ['GET', '/purchase/orders/:id/receipt-summary', 'PUR_PO', 'view', purchase.getPOReceiptSummary],
+  ['GET', '/purchase/grn', 'PUR_GRN', 'view', purchase.getGRNs],
+  ['POST', '/purchase/grn', 'PUR_GRN', 'create', purchase.createGRN],
+  ['GET', '/purchase/grn/:id', 'PUR_GRN', 'view', purchase.getGRNById],
+  ['PATCH', '/purchase/grn/:id/items', 'PUR_GRN', 'edit', purchase.updateGRNItems],
+  ['DELETE', '/purchase/grn/:id', 'PUR_GRN', 'delete', purchase.deleteGRN],
+  ['GET', '/purchase/rfq', 'PUR_REQ', 'view', purchase.getRFQs],
+  ['POST', '/purchase/rfq', 'PUR_REQ', 'create', purchase.createRFQ],
+  ['GET', '/purchase/rfq/:id', 'PUR_REQ', 'view', purchase.getRFQById],
+  ['PUT', '/purchase/rfq/:id', 'PUR_REQ', 'edit', purchase.updateRFQ],
+  ['DELETE', '/purchase/rfq/:id', 'PUR_REQ', 'edit', purchase.deleteRFQ],
+  ['PATCH', '/purchase/rfq/:id/status', 'PUR_REQ', 'edit', purchase.updateRFQStatus],
+  ['POST', '/purchase/rfq/:id/create-pr', 'PUR_REQ', 'create', purchase.createPRFromRFQ],
+  ['GET', '/purchase/invoices', 'PUR_INV', 'view', purchase.getSupplierInvoices],
+  ['POST', '/purchase/invoices', 'PUR_INV', 'create', purchase.createSupplierInvoice],
+  ['GET', '/purchase/payments', 'PUR_INV', 'view', purchase.getSupplierPayments],
+  ['POST', '/purchase/payments', 'PUR_INV', 'create', purchase.createSupplierPayment],
+
+  ['GET', '/inventory/dashboard', 'INV_PROD', 'view', inventory.getInventoryDashboard],
+  ['GET', '/inventory/categories', 'INV_PROD', 'view', inventory.getCategories],
+  ['POST', '/inventory/categories', 'INV_PROD', 'create', inventory.createCategory],
+  ['GET', '/inventory/products', 'INV_PROD', 'view', inventory.getProducts],
+  ['GET', '/inventory/products/list', 'INV_PROD', 'view', inventory.getProductsList],
+  ['GET', '/inventory/products/:id', 'INV_PROD', 'view', inventory.getProductById],
+  ['POST', '/inventory/products', 'INV_PROD', 'create', inventory.createProduct],
+  ['PUT', '/inventory/products/:id', 'INV_PROD', 'edit', inventory.updateProduct],
+  ['GET', '/inventory/warehouses', 'INV_WHSE', 'view', inventory.getWarehouses],
+  ['POST', '/inventory/warehouses', 'INV_WHSE', 'create', inventory.createWarehouse],
+  ['GET', '/inventory/movements', 'INV_STK', 'view', inventory.getStockMovements],
+  ['POST', '/inventory/movements', 'INV_STK', 'create', inventory.createStockMovement],
+  ['GET', '/inventory/stock-balances', 'INV_STK', 'view', inventory.getStockBalances],
+  ['GET', '/inventory/adjustments', 'INV_STK', 'view', inventory.getStockAdjustments],
+  ['GET', '/inventory/issue-slips', 'INV_STK', 'view', inventory.getIssueSlips],
+  ['GET', '/inventory/issue-slips/:id', 'INV_STK', 'view', inventory.getIssueSlipById],
+  ['POST', '/inventory/issue-slips', 'INV_STK', 'create', inventory.createIssueSlip],
+  ['POST', '/inventory/issue-slips/:id/return', 'INV_STK', 'edit', inventory.returnIssueSlip],
+  ['PATCH', '/inventory/issue-slips/:id', 'INV_STK', 'edit', inventory.updateIssueSlip],
+  ['DELETE', '/inventory/issue-slips/:id', 'INV_STK', 'delete', inventory.deleteIssueSlip],
+
   ['GET', '/master/departments', null, null, common.getDepartments],
   ['GET', '/master/notifications', null, null, common.getNotifications],
   ['PATCH', '/master/notifications/mark-read', null, null, common.markNotificationsRead],
@@ -124,6 +188,20 @@ const R = [
   ['GET', '/auth/profile', null, null, common.getProfile],
   ['GET', '/auth/me', null, null, common.getProfile],
 ];
+
+// The employee list is HR data. Purchase and Stores people only need names
+// for "raised by" / "issued to" pickers, so they get the ERP's users instead
+// (no salaries or other HR details).
+async function employeesOrPeople(ctx) {
+  const { user, db } = ctx;
+  if (canDo(user, 'HR_EMP', 'view')) return hr.getEmployees(ctx);
+  if (!['PURCHASE', 'INVENTORY'].some((m) => canDo(user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
+  const users = (await db.all('users', { is_active: 1 })).map((u) => ({
+    id: u.sp_user_id, employee_code: u.email, full_name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email, designation: null,
+  }));
+  users.sort((a, b) => a.full_name.localeCompare(b.full_name));
+  return { success: true, message: 'Success', data: users, pagination: { total: users.length, page: 1, limit: users.length, totalPages: 1 } };
+}
 
 const compiled = R.map(([method, path, mod, action, handler]) => {
   const keys = [];

@@ -34,6 +34,7 @@ export async function startRuntime({ siteUrl, preview = false, previewUser, seed
     if (seedDemo) await seedDemo(db);
     const user = buildUser(previewUser || { id: 1, name: 'Preview Owner', email: 'owner@example.com', isOwner: true, groups: [] });
     current = { preview: true, store, db, user, sp: null, setup: { ready: true, missing: [] } };
+    await rememberUser(db, user);
   } else {
     const sp = createSpClient({ siteUrl });
     const store = createSpStore({ siteUrl });
