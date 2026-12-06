@@ -31,3 +31,7 @@ Thumbs.db
 
 # Docker override
 docker-compose.override.yml
+
+# Teams package build output
+microsoft-integration/teams-app/build/
+microsoft-integration/teams-app/*.zip

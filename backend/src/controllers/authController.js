@@ -3,6 +3,11 @@ const jwt = require('jsonwebtoken');
 const { pool } = require('../config/database');
 const { successResponse, errorResponse } = require('../utils/helpers');
 const { auditLog } = require('../utils/auditLogger');
+const {
+  isConfigured: isMicrosoftConfigured,
+  verifyMicrosoftToken,
+  getEmailFromClaims,
+} = require('../utils/microsoftAuth');
 
 const login = async (req, res) => {
   const { username, password } = req.body;
@@ -50,6 +55,17 @@ const login = async (req, res) => {
       return errorResponse(res, 'Invalid credentials.', 401);
     }
 
+    const session = await createSession(user, req, 'LOGIN');
+    return successResponse(res, session, 'Login successful');
+  } catch (err) {
+    console.error('Login error:', err);
+    return errorResponse(res, 'Login failed. Please try again.', 500);
+  }
+};
+
+// Builds the ERP session (permissions + access/refresh tokens) for a user who
+// has already been authenticated, by password or by Microsoft sign-in.
+const createSession = async (user, req, auditAction) => {
     // Reset failed attempts on success
     await pool.query(
       'UPDATE users SET failed_login_attempts = 0, locked_until = NULL, last_login = NOW(), last_login_ip = ? WHERE id = ?',
@@ -89,9 +105,9 @@ const login = async (req, res) => {
       [user.id, refreshHash, expiresAt]
     );
 
-    await auditLog({ userId: user.id, username: user.username, action: 'LOGIN', module: 'AUTH', ipAddress: req.ip });
+    await auditLog({ userId: user.id, username: user.username, action: auditAction, module: 'AUTH', ipAddress: req.ip });
 
-    return successResponse(res, {
+    return {
       accessToken,
       refreshToken,
       user: {
@@ -107,11 +123,67 @@ const login = async (req, res) => {
         mustChangePassword: !!user.must_change_password,
         permissions: permMap,
       },
-    }, 'Login successful');
+    };
+};
+
+// POST /api/auth/microsoft
+// Body: { token } — an ID token from MSAL or a Teams SSO token.
+// The person must already exist as an active ERP user with the same email
+// address as their Microsoft 365 account; their ERP role decides what they see.
+const microsoftLogin = async (req, res) => {
+  if (!isMicrosoftConfigured()) {
+    return errorResponse(res, 'Microsoft sign-in is not configured on this server.', 503);
+  }
+  const { token } = req.body;
+  if (!token) return errorResponse(res, 'Microsoft token is required.', 400);
+
+  let claims;
+  try {
+    claims = await verifyMicrosoftToken(token);
   } catch (err) {
-    console.error('Login error:', err);
+    console.warn('Microsoft token rejected:', err.message);
+    return errorResponse(res, 'Microsoft sign-in failed. Please try again.', 401);
+  }
+
+  const email = getEmailFromClaims(claims);
+  if (!email) return errorResponse(res, 'Your Microsoft account has no email address.', 401);
+
+  try {
+    const [users] = await pool.query(
+      `SELECT u.*, r.role_code, r.role_name
+       FROM users u
+       JOIN roles r ON u.role_id = r.id
+       WHERE LOWER(u.email) = ?`,
+      [email]
+    );
+
+    if (!users.length) {
+      await auditLog({ username: email, action: 'MS_LOGIN_FAILED', module: 'AUTH', ipAddress: req.ip, status: 'failed', errorMessage: 'No ERP user with this email' });
+      return errorResponse(res, `No ERP account is set up for ${email}. Ask your administrator to create one with this email address.`, 403);
+    }
+
+    const user = users[0];
+    if (!user.is_active) {
+      return errorResponse(res, 'Your account has been disabled. Contact your administrator.', 403);
+    }
+
+    const session = await createSession(user, req, 'MS_LOGIN');
+    // Password change is not needed for people who sign in with Microsoft
+    session.user.mustChangePassword = false;
+    return successResponse(res, session, 'Login successful');
+  } catch (err) {
+    console.error('Microsoft login error:', err);
     return errorResponse(res, 'Login failed. Please try again.', 500);
   }
+};
+
+// GET /api/auth/microsoft/config — public settings the frontend needs to start sign-in
+const microsoftConfig = (req, res) => {
+  return successResponse(res, {
+    enabled: isMicrosoftConfigured(),
+    tenantId: process.env.MS_TENANT_ID || null,
+    clientId: process.env.MS_CLIENT_ID || null,
+  });
 };
 
 const refreshToken = async (req, res) => {
@@ -207,4 +279,4 @@ const getProfile = async (req, res) => {
   }
 };
 
-module.exports = { login, refreshToken, logout, changePassword, getProfile };
+module.exports = { login, microsoftLogin, microsoftConfig, refreshToken, logout, changePassword, getProfile };
