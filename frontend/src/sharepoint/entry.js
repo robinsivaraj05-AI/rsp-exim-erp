@@ -29,22 +29,41 @@ export function mount(element, { siteUrl, height = 'fill', preview = false, prev
   element.innerHTML = '';
   element.appendChild(host);
 
-  const size = () => {
-    if (height === 'fill') {
-      const top = host.getBoundingClientRect().top + window.scrollY;
-      host.style.height = `${Math.max(560, window.innerHeight - Math.max(0, top - window.scrollY) - 8)}px`;
-    } else {
-      host.style.height = `${Number(height) || 800}px`;
+  // SharePoint pages scroll inside their own container, not the window
+  const scrollParent = () => {
+    for (let p = host.parentElement; p && p !== document.body; p = p.parentElement) {
+      const o = getComputedStyle(p).overflowY;
+      if ((o === 'auto' || o === 'scroll') && p.scrollHeight > p.clientHeight) return p;
     }
+    return null;
+  };
+  const size = () => {
+    let h;
+    if (height === 'fill') {
+      // Fill from the top of the ERP (as if the page were scrolled to the top)
+      // to the bottom of the visible area.
+      const sp = scrollParent();
+      const top = host.getBoundingClientRect().top + (sp ? sp.scrollTop : window.scrollY);
+      const bottom = sp ? sp.getBoundingClientRect().bottom : window.innerHeight;
+      h = Math.max(560, Math.floor(bottom - top - 8));
+    } else {
+      h = Number(height) || 800;
+    }
+    if (Math.abs((parseFloat(host.style.height) || 0) - h) > 2) host.style.height = `${h}px`;
   };
   size();
+  // The layout around the web part can change without the window resizing
+  // (full-screen/focus mode, the page header collapsing, edit mode), so check
+  // again regularly as well as on resize.
   window.addEventListener('resize', size);
+  const timer = setInterval(size, 500);
 
   const reactRoot = createRoot(root);
   reactRoot.render(<SharePointApp siteUrl={siteUrl} preview={preview} previewUser={previewUser} seedDemo={seedDemo} />);
 
   return function unmount() {
     window.removeEventListener('resize', size);
+    clearInterval(timer);
     reactRoot.unmount();
     element.innerHTML = '';
   };
