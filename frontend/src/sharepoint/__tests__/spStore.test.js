@@ -1,0 +1,96 @@
+import { createMockSharePoint } from '../testing/mockSharePoint';
+import { createSpStore } from '../store/spStore';
+import { createSpClient } from '../store/spClient';
+import { provision, checkSetup } from '../provision';
+import { makeDb } from '../core';
+import { dispatch } from '../router';
+import { loadSharePointUser } from '../session';
+import { TABLES, listTitle } from '../schema';
+
+let mock, sp, store, db, user;
+const blobText = (b) => new Promise((res) => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsText(b); });
+
+beforeEach(async () => {
+  mock = createMockSharePoint({ pageSize: 50 });
+  sp = createSpClient({ siteUrl: mock.site, fetchImpl: mock.fetchImpl });
+  store = createSpStore({ siteUrl: mock.site, fetchImpl: mock.fetchImpl });
+  db = makeDb(store);
+});
+
+test('setup creates every list, column, index, group, permission and seed', async () => {
+  expect((await checkSetup(sp)).ready).toBe(false);
+  await provision(sp, store);
+  expect(await checkSetup(sp)).toEqual({ ready: true, missing: [] });
+  const emp = mock.lists.get('ERP Employees');
+  expect(emp.fields.get('employee_code')).toEqual({ type: 'Text', indexed: true });
+  expect(emp.fields.get('basic_salary').type).toBe('Number');
+  expect(mock.lists.get('ERP Leave Balances').fields.has('year_x')).toBe(true);
+  expect(mock.lists.get('ERP Leave Types').fields.has('name_x')).toBe(true);
+  // Payroll lists: only owners + HR Managers; HR lists: owners + both ERP groups
+  const managers = mock.groups.get('ERP HR Managers'), staff = mock.groups.get('ERP HR Staff');
+  expect([...mock.lists.get('ERP Payroll Entries').roles].sort()).toEqual([3, managers].sort());
+  expect([...mock.lists.get('ERP Employees').roles].sort()).toEqual([3, managers, staff].sort());
+  expect(mock.lists.get('ERP Attendance Codes').items).toHaveLength(14);
+  expect(mock.lists.get('ERP Departments').items).toHaveLength(9);
+  // Running setup again changes nothing and adds no duplicate data
+  await provision(sp, store);
+  expect(mock.lists.get('ERP Departments').items).toHaveLength(9);
+  for (const t of Object.keys(TABLES)) expect(mock.lists.has(listTitle(t))).toBe(true);
+});
+
+test('store round-trips rows, renamed columns, filters and paging', async () => {
+  await provision(sp, store);
+  user = await loadSharePointUser(sp);
+  expect(user).toMatchObject({ id: 7, roleCode: 'SP_OWNER', email: 'hana@example.com' });
+  const lt = await db.one('leave_types', { code: 'AL' });
+  expect(lt).toMatchObject({ name: 'Annual Leave', days_per_year: 30, is_paid: 1 });
+  const bal = await db.insert('leave_balances', { employee_id: 1, leave_type_id: lt.id, year: 2026, entitled_days: 30 });
+  expect((await db.get('leave_balances', bal.id)).year).toBe(2026);
+  // 120 rows → three pages of 50
+  for (let i = 0; i < 120; i++) await db.insert('attendance', { employee_id: (i % 3) + 1, attendance_date: `2026-03-${String((i % 28) + 1).padStart(2, '0')}`, month: '2026-03', status: 'PR' });
+  expect(await db.all('attendance')).toHaveLength(120);
+  expect(await db.all('attendance', { employee_id: 2 })).toHaveLength(40);
+  expect(await db.all('attendance', { employee_id: [1, 3], month: '2026-03' })).toHaveLength(80);
+  const log = mock.log.filter((l) => l.includes('ERP Attendance') && l.includes('$filter')).pop();
+  expect(decodeURIComponent(log)).toContain("(employee_id eq 1 or employee_id eq 3) and month eq '2026-03'");
+  await db.update('attendance', 1, { status: 'AL', notes: "Auto: O'Brien" });
+  expect(await db.get('attendance', 1)).toMatchObject({ status: 'AL', notes: "Auto: O'Brien" });
+  expect(await db.get('attendance', 9999)).toBeNull();
+  expect(await db.remove('attendance', 1)).toBe(true);
+});
+
+test('document numbers stay unique when two people save at once', async () => {
+  await provision(sp, store);
+  const numbers = await Promise.all(Array.from({ length: 6 }, () => db.docNumber('LVE')));
+  expect(new Set(numbers).size).toBe(6);
+  expect([...numbers].sort()[5]).toBe('LVE-00006');
+});
+
+test('files go to the ERP Files library', async () => {
+  await provision(sp, store);
+  const { url } = await store.uploadFile('employee-docs/1', 'passport.pdf', new Blob(['%PDF-1']), 'application/pdf');
+  expect(url).toMatch(/^https:\/\/contoso\.sharepoint\.com\/sites\/erp\/ERPFiles\/employee-docs\/1\/\d+-passport\.pdf$/);
+  expect(await blobText(await store.readFile(url))).toBe('%PDF-1');
+  await store.deleteFile(url);
+  await expect(store.readFile(url)).rejects.toMatchObject({ status: 404 });
+});
+
+test('the HR handlers run unchanged on SharePoint lists', async () => {
+  await provision(sp, store);
+  user = await loadSharePointUser(sp);
+  const call = (method, path, opts = {}) => dispatch({ method, path, user, db, ...opts });
+  const e = (await call('POST', '/hr/employees', { body: { full_name: 'Aisha Khan', hire_date: '2020-01-01', basic_salary: 3000, department_id: 3 } })).body.data;
+  expect(e.employee_code).toBe('EMP-00001');
+  const lr = (await call('POST', '/hr/leave', { body: { employee_id: e.id, leave_type_id: 1, start_date: '2026-03-02', end_date: '2026-03-06' } })).body.data;
+  const ap = await call('PATCH', `/hr/leave/${lr.id}/action`, { body: { action: 'approve' } });
+  expect(ap.status).toBe(200);
+  const view = (await call('GET', '/hr/attendance/month-view', { query: { month: '2026-03' } })).body.data;
+  expect(view.attendance).toHaveLength(5);
+  const p = await call('POST', '/hr/payroll', { body: { period_name: 'Mar', start_date: '2026-03-01', end_date: '2026-03-31' } });
+  expect(p.status).toBe(201);
+  const entries = (await call('GET', `/hr/payroll/${p.body.data.id}/entries`)).body.data;
+  expect(entries[0]).toMatchObject({ employee_name: 'Aisha Khan', paid_leave_days: 5, absent_days: 17 });
+  const profile = await call('GET', `/hr/employees/${e.id}/profile`);
+  expect(profile.status).toBe(200);
+  expect((await call('GET', '/master/departments')).body.data.find((d) => d.dept_code === 'HR').employee_count).toBe(1);
+});

@@ -1,0 +1,150 @@
+// The ERP as it runs inside SharePoint: HR & Payroll pages, data in lists.
+import React, { useEffect, useState } from 'react';
+import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { Toaster } from 'react-hot-toast';
+import { AuthProvider } from '../contexts/AuthContext';
+import EmployeesPage from '../pages/hr/EmployeesPage';
+import AttendancePage from '../pages/hr/AttendancePage';
+import LeavePage from '../pages/hr/LeavePage';
+import PayrollPage from '../pages/hr/PayrollPage';
+import HarmonogramPage from '../pages/hr/HarmonogramPage';
+import EmployeeProfilePage from '../pages/hr/EmployeeProfilePage';
+import OrgStructurePage from '../pages/hr/OrgStructurePage';
+import OrgChartPage from '../pages/hr/OrgChartPage';
+import FinalSettlementPage from '../pages/hr/FinalSettlementPage';
+import { startRuntime, refreshSetup, getRuntime } from './runtime';
+import { provision } from './provision';
+import { GROUPS } from './schema';
+
+const card = {
+  maxWidth: 560, margin: '48px auto', background: 'white', borderRadius: 16, padding: '28px 32px',
+  boxShadow: '0 10px 40px rgba(15,23,42,0.10)', border: '1px solid #e2e8f0', color: '#0f172a', lineHeight: 1.55,
+};
+const button = (disabled) => ({
+  background: disabled ? '#94a3b8' : 'linear-gradient(135deg,#168447,#22C55E)', color: 'white', border: 0,
+  borderRadius: 10, padding: '10px 18px', fontWeight: 600, fontSize: 14, cursor: disabled ? 'default' : 'pointer',
+});
+
+function Message({ title, children }) {
+  return (
+    <div style={card}>
+      <h2 style={{ fontSize: 20, fontWeight: 700, margin: '0 0 10px' }}>{title}</h2>
+      <div style={{ fontSize: 14, color: '#334155' }}>{children}</div>
+    </div>
+  );
+}
+
+export function SetupScreen({ onDone, again = false }) {
+  const rt = getRuntime();
+  const [state, setState] = useState({ running: false, percent: 0, message: '', error: null });
+  if (!rt.user.isSiteOwner) {
+    return (
+      <Message title="The ERP is not set up on this site yet">
+        A site owner needs to open this page once and click <b>Set up ERP lists</b>. After that, people in the
+        groups <b>{GROUPS.managers}</b> or <b>{GROUPS.staff}</b> can use the ERP here.
+      </Message>
+    );
+  }
+  const run = async () => {
+    setState({ running: true, percent: 0, message: 'Starting…', error: null });
+    try {
+      await provision(rt.sp, rt.store, ({ message, percent }) => setState((s) => ({ ...s, message, percent })));
+      await refreshSetup();
+      setState({ running: false, percent: 100, message: 'Done', error: null });
+      onDone();
+    } catch (e) {
+      setState((s) => ({ ...s, running: false, error: e.message }));
+    }
+  };
+  return (
+    <Message title={again ? 'Update the ERP lists' : 'Set up the ERP on this SharePoint site'}>
+      <p style={{ margin: '0 0 10px' }}>This creates, in this site:</p>
+      <ul style={{ margin: '0 0 12px 18px', padding: 0 }}>
+        <li>the ERP lists (employees, attendance, leave, payroll, …) and the <b>ERP Files</b> library</li>
+        <li>two SharePoint groups: <b>{GROUPS.managers}</b> (everything, including payroll) and <b>{GROUPS.staff}</b> (no payroll)</li>
+        <li>list permissions so only those groups and the site owners can open ERP data</li>
+      </ul>
+      <p style={{ margin: '0 0 16px' }}>It takes a few minutes and is safe to run again; existing data is kept.</p>
+      {state.running || state.percent > 0 ? (
+        <div style={{ margin: '0 0 14px' }}>
+          <div style={{ height: 8, background: '#e2e8f0', borderRadius: 8, overflow: 'hidden' }}>
+            <div style={{ width: `${state.percent}%`, height: '100%', background: '#22C55E', transition: 'width .3s' }} />
+          </div>
+          <div style={{ fontSize: 12.5, color: '#64748b', marginTop: 6 }}>{state.message}</div>
+        </div>
+      ) : null}
+      {state.error && <p style={{ color: '#b91c1c', fontSize: 13 }}>Setup stopped: {state.error}. You can click the button again to continue.</p>}
+      <button type="button" style={button(state.running)} disabled={state.running} onClick={run}>
+        {state.running ? 'Setting up…' : again ? 'Update ERP lists' : 'Set up ERP lists'}
+      </button>
+    </Message>
+  );
+}
+
+function NoAccess({ user }) {
+  return (
+    <Message title="You don't have access to the ERP yet">
+      You are signed in as <b>{user.email}</b>. Ask the site owner to add you to <b>{GROUPS.managers}</b> (HR &amp; Payroll)
+      or <b>{GROUPS.staff}</b> (HR without payroll) in <i>Site settings → People and groups</i>, then reload this page.
+    </Message>
+  );
+}
+
+// [path, page, module the user needs]
+const hrRoutes = [
+  ['/hr/employees', EmployeesPage, 'HR_EMP'], ['/hr/employees/:id', EmployeeProfilePage, 'HR_EMP'],
+  ['/hr/attendance', AttendancePage, 'HR_ATT'], ['/hr/leave', LeavePage, 'HR_LEAVE'], ['/hr/payroll', PayrollPage, 'HR_PAY'],
+  ['/hr/harmonogram', HarmonogramPage, 'HR_EMP'], ['/hr/org-structure', OrgStructurePage, 'HR_ORG'],
+  ['/hr/org-chart', OrgChartPage, 'HR_ORG'], ['/hr/final-settlement', FinalSettlementPage, 'HR_PAY'],
+];
+
+function ErpRoutes({ user }) {
+  const allowed = hrRoutes.filter(([, , mod]) => user.permissions[mod]?.view);
+  return (
+    <Routes>
+      {allowed.map(([path, Page]) => <Route key={path} path={path} element={<Page />} />)}
+      {user.isSiteOwner && <Route path="/erp-setup" element={<SetupScreen again onDone={() => { window.location.hash = '#/hr/employees'; }} />} />}
+      <Route path="*" element={<Navigate to={allowed[0]?.[0] || '/hr/employees'} replace />} />
+    </Routes>
+  );
+}
+
+export default function SharePointApp({ siteUrl, preview, previewUser, seedDemo }) {
+  const [state, setState] = useState({ phase: 'loading' });
+
+  useEffect(() => {
+    let alive = true;
+    startRuntime({ siteUrl, preview, previewUser, seedDemo })
+      .then((rt) => alive && setState({ phase: rt.setup.ready ? 'ready' : 'setup', user: rt.user }))
+      .catch((e) => alive && setState({ phase: 'error', error: e }));
+    return () => { alive = false; };
+  }, [siteUrl, preview, previewUser, seedDemo]);
+
+  if (state.phase === 'loading') {
+    return <div style={{ padding: 48, textAlign: 'center', color: '#64748b', fontSize: 14 }}>Loading the ERP…</div>;
+  }
+  if (state.phase === 'error') {
+    return <Message title="The ERP could not start">{state.error?.message || String(state.error)}</Message>;
+  }
+  if (state.phase === 'setup') {
+    return <SetupScreen onDone={() => setState((s) => ({ ...s, phase: 'ready' }))} />;
+  }
+  const { user } = state;
+  if (!Object.keys(user.permissions).length) return <NoAccess user={user} />;
+  return (
+    <AuthProvider initialUser={user}>
+      <HashRouter>
+        <ErpRoutes user={user} />
+        <Toaster
+          position="top-right"
+          toastOptions={{
+            duration: 4000,
+            style: { fontSize: '13.5px', fontFamily: 'Inter, sans-serif', borderRadius: '10px', boxShadow: '0 4px 16px rgba(0,0,0,0.12)' },
+            success: { iconTheme: { primary: '#15803d', secondary: 'white' } },
+            error: { iconTheme: { primary: '#dc2626', secondary: 'white' } },
+          }}
+        />
+      </HashRouter>
+    </AuthProvider>
+  );
+}

@@ -1,6 +1,13 @@
 declare interface IRspEximErpWebPartStrings {
   PropertyPaneDescription: string;
   BasicGroupName: string;
+  DataGroupName: string;
+  DataInfo: string;
+  DataSiteLabel: string;
+  DataSiteDescription: string;
+  DataSiteSameTenant: string;
+  AdvancedGroupName: string;
+  UseExternalUrlLabel: string;
   ErpUrlFieldLabel: string;
   ErpUrlFieldDescription: string;
   TitleFieldLabel: string;
@@ -12,9 +19,8 @@ declare interface IRspEximErpWebPartStrings {
   PlaceholderTitle: string;
   PlaceholderText: string;
   ConfigureButton: string;
-  OpenFullScreen: string;
-  ReloadButton: string;
   Loading: string;
+  LoadFailed: string;
 }
 
 declare module 'RspEximErpWebPartStrings' {

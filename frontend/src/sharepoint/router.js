@@ -1,0 +1,173 @@
+// Maps the ERP's API paths to the in-browser handlers.
+// The table mirrors backend/src/routes/hrRoutes.js, orgChartRoutes.js and
+// the master/search/auth routes the HR pages use, including the
+// authorize(module, action) checks.
+import hr from './handlers/hr';
+import profile from './handlers/employeeProfile';
+import harmonogram from './handlers/harmonogram';
+import org from './handlers/orgChart';
+import common from './handlers/common';
+import { HttpError } from './core';
+
+const R = [
+  // [method, path, module, action, handler]
+  ['GET', '/hr/dashboard', 'HR_EMP', 'view', hr.getHRDashboard],
+  ['GET', '/hr/leave-types', 'HR_EMP', 'view', hr.getLeaveTypes],
+  ['GET', '/hr/employees', 'HR_EMP', 'view', hr.getEmployees],
+  ['POST', '/hr/employees', 'HR_EMP', 'create', hr.createEmployee],
+  ['GET', '/hr/employees/documents/expiring', 'HR_EMP', 'view', profile.getExpiringDocuments],
+  ['GET', '/hr/employees/:id', 'HR_EMP', 'view', hr.getEmployeeById],
+  ['PUT', '/hr/employees/:id', 'HR_EMP', 'edit', hr.updateEmployee],
+  ['GET', '/hr/leave', 'HR_LEAVE', 'view', hr.getLeaveRequests],
+  ['POST', '/hr/leave', 'HR_LEAVE', 'create', hr.createLeaveRequest],
+  ['PATCH', '/hr/leave/:id', 'HR_LEAVE', 'edit', hr.editLeaveRequest],
+  ['DELETE', '/hr/leave/:id', 'HR_LEAVE', 'edit', hr.deleteLeaveRequest],
+  ['POST', '/hr/leave/resync-attendance', 'HR_LEAVE', 'approve', hr.resyncLeaveAttendance],
+  ['PATCH', '/hr/leave/:id/action', 'HR_LEAVE', 'approve', hr.actionLeaveRequest],
+  ['GET', '/hr/attendance/codes', 'HR_ATT', 'view', hr.getAttendanceCodes],
+  ['GET', '/hr/attendance/month-view', 'HR_ATT', 'view', hr.getAttendanceMonthView],
+  ['GET', '/hr/attendance', 'HR_ATT', 'view', hr.getAttendance],
+  ['POST', '/hr/attendance', 'HR_ATT', 'create', hr.markAttendance],
+  ['POST', '/hr/attendance/bulk', 'HR_ATT', 'create', hr.bulkMarkAttendance],
+  ['POST', '/hr/attendance/clear-bulk', 'HR_ATT', 'create', hr.clearAttendanceBulk],
+  ['GET', '/hr/overtime', 'HR_ATT', 'view', hr.getOvertimeRecords],
+  ['POST', '/hr/overtime', 'HR_ATT', 'create', hr.upsertOvertimeRecord],
+  ['PATCH', '/hr/overtime/:id/status', 'HR_ATT', 'approve', hr.approveOvertimeRecord],
+  ['GET', '/hr/payroll', 'HR_PAY', 'view', hr.getPayrollPeriods],
+  ['POST', '/hr/payroll', 'HR_PAY', 'create', hr.createPayrollPeriod],
+  ['GET', '/hr/payroll/config', 'HR_PAY', 'view', hr.getPayrollConfig],
+  ['PATCH', '/hr/payroll/config', 'HR_PAY', 'approve', hr.updatePayrollConfig],
+  ['DELETE', '/hr/payroll/:id', 'HR_PAY', 'edit', hr.deletePayrollPeriod],
+  ['GET', '/hr/payroll/:id/entries', 'HR_PAY', 'view', hr.getPayrollEntries],
+  ['PATCH', '/hr/payroll/:id/approve', 'HR_PAY', 'approve', hr.approvePayroll],
+  ['PATCH', '/hr/payroll/:id/pay', 'HR_PAY', 'approve', hr.payPayroll],
+  ['POST', '/hr/payroll/:id/recalculate', 'HR_PAY', 'create', hr.recalculatePayroll],
+  ['GET', '/hr/payroll/:id/entries/:eid', 'HR_PAY', 'view', hr.getPayrollEntryDetail],
+  ['POST', '/hr/payroll/:id/entries/:eid/earnings', 'HR_PAY', 'create', hr.addPayrollEarning],
+  ['DELETE', '/hr/payroll/:id/earnings/:earnId', 'HR_PAY', 'edit', hr.deletePayrollEarning],
+  ['POST', '/hr/payroll/:id/entries/:eid/deductions', 'HR_PAY', 'create', hr.addPayrollDeduction],
+  ['DELETE', '/hr/payroll/:id/deductions/:dedId', 'HR_PAY', 'edit', hr.deletePayrollDeduction],
+
+  ['GET', '/hr/employees/:id/profile', 'HR_EMP', 'view', profile.getFullProfile],
+  ['GET', '/hr/employees/:id/template', 'HR_EMP', 'view', profile.downloadTemplate],
+  ['POST', '/hr/employees/:id/import-template', 'HR_EMP', 'edit', profile.importTemplate],
+  ['PATCH', '/hr/employees/:id/profile-extended', 'HR_EMP', 'edit', profile.updateProfileExtended],
+  ['GET', '/hr/employees/:id/emergency-contacts', 'HR_EMP', 'view', profile.getEmergencyContacts],
+  ['POST', '/hr/employees/:id/emergency-contacts', 'HR_EMP', 'edit', profile.saveEmergencyContact],
+  ['DELETE', '/hr/employees/:id/emergency-contacts/:cid', 'HR_EMP', 'edit', profile.deleteEmergencyContact],
+  ['POST', '/hr/employees/:id/family', 'HR_EMP', 'edit', profile.saveFamilyDetails],
+  ['POST', '/hr/employees/:id/documents', 'HR_EMP', 'edit', profile.saveDocument],
+  ['DELETE', '/hr/employees/:id/documents/:did', 'HR_EMP', 'edit', profile.deleteDocument],
+  ['POST', '/hr/employees/:id/documents/:did/upload', 'HR_EMP', 'edit', profile.uploadDocument],
+  ['GET', '/hr/employees/:id/documents/:did/download', 'HR_EMP', 'view', profile.downloadDocument],
+  ['POST', '/hr/employees/:id/experience', 'HR_EMP', 'edit', profile.saveExperience],
+  ['DELETE', '/hr/employees/:id/experience/:xid', 'HR_EMP', 'edit', profile.deleteExperience],
+  ['POST', '/hr/employees/:id/education', 'HR_EMP', 'edit', profile.saveEducation],
+  ['DELETE', '/hr/employees/:id/education/:eid', 'HR_EMP', 'edit', profile.deleteEducation],
+  ['POST', '/hr/employees/:id/skills', 'HR_EMP', 'edit', profile.saveSkill],
+  ['DELETE', '/hr/employees/:id/skills/:sid', 'HR_EMP', 'edit', profile.deleteSkill],
+  // Salary, compensation and cost data are payroll information: HR_PAY
+  ['GET', '/hr/employees/:id/salary-components', 'HR_PAY', 'view', profile.getSalaryComponents],
+  ['POST', '/hr/employees/:id/salary-components', 'HR_PAY', 'edit', profile.saveSalaryComponent],
+  ['DELETE', '/hr/employees/:id/salary-components/:cid', 'HR_PAY', 'edit', profile.deleteSalaryComponent],
+  ['POST', '/hr/employees/:id/salary-history', 'HR_PAY', 'edit', profile.recordSalaryRevision],
+  ['POST', '/hr/employees/:id/compensation', 'HR_PAY', 'edit', profile.saveCompensation],
+  ['GET', '/hr/employees/:id/expenses', 'HR_PAY', 'view', profile.getExpenses],
+  ['POST', '/hr/employees/:id/expenses', 'HR_PAY', 'create', profile.saveExpense],
+  ['PATCH', '/hr/employees/:id/expenses/:eid/status', 'HR_PAY', 'approve', profile.updateExpenseStatus],
+  ['DELETE', '/hr/employees/:id/expenses/:eid', 'HR_PAY', 'edit', profile.deleteExpense],
+  ['GET', '/hr/employees/:id/cost-summary', 'HR_PAY', 'view', profile.getCostSummary],
+
+  ['GET', '/hr/settlement/employee/:id', 'HR_PAY', 'view', hr.getEmployeeForSettlement],
+  ['GET', '/hr/settlement', 'HR_PAY', 'view', hr.getFinalSettlements],
+  ['POST', '/hr/settlement', 'HR_PAY', 'create', hr.createFinalSettlement],
+  ['GET', '/hr/settlement/:id', 'HR_PAY', 'view', hr.getFinalSettlementById],
+  ['PATCH', '/hr/settlement/:id', 'HR_PAY', 'edit', hr.updateFinalSettlement],
+  ['DELETE', '/hr/settlement/:id', 'HR_PAY', 'edit', hr.deleteSettlement],
+  ['PATCH', '/hr/settlement/:id/approve', 'HR_PAY', 'approve', hr.approveSettlement],
+  ['PATCH', '/hr/settlement/:id/pay', 'HR_PAY', 'approve', hr.paySettlement],
+  ['POST', '/hr/settlement/:id/items', 'HR_PAY', 'create', hr.addSettlementItem],
+  ['DELETE', '/hr/settlement/:id/items/:itemId', 'HR_PAY', 'edit', hr.deleteSettlementItem],
+
+  ['GET', '/hr/harmonogram', 'HR_EMP', 'view', harmonogram.getHarmonogram],
+  ['POST', '/hr/harmonogram', 'HR_EMP', 'create', harmonogram.createPosition],
+  ['PUT', '/hr/harmonogram/:id', 'HR_EMP', 'edit', harmonogram.updatePosition],
+  ['DELETE', '/hr/harmonogram/:id', 'HR_EMP', 'edit', harmonogram.deletePosition],
+  ['PATCH', '/hr/harmonogram/:id/assign', 'HR_EMP', 'edit', harmonogram.assignEmployee],
+  ['PATCH', '/hr/harmonogram/:id/unassign', 'HR_EMP', 'edit', harmonogram.unassignEmployee],
+  ['PATCH', '/hr/harmonogram/:id/freeze', 'HR_EMP', 'edit', harmonogram.freezePosition],
+  ['PATCH', '/hr/harmonogram/:id/activate', 'HR_EMP', 'edit', harmonogram.activatePosition],
+
+  ['GET', '/org-chart/tree', 'HR_ORG', 'view', org.getTree],
+  ['GET', '/org-chart/departments', 'HR_ORG', 'view', org.getDepartments],
+  ['GET', '/org-chart/nodes', 'HR_ORG', 'view', org.getNodes],
+  ['GET', '/org-chart/hr-employees', 'HR_ORG', 'view', org.getHREmployees],
+  ['POST', '/org-chart/sync-all', 'HR_ORG', 'edit', org.syncAllFromHR],
+  ['POST', '/org-chart/nodes', 'HR_ORG', 'create', org.createNode],
+  ['PUT', '/org-chart/nodes/:id', 'HR_ORG', 'edit', org.updateNode],
+  ['DELETE', '/org-chart/nodes/:id', 'HR_ORG', 'delete', org.deleteNode],
+  ['PATCH', '/org-chart/nodes/:id/status', 'HR_ORG', 'edit', org.toggleStatus],
+  ['POST', '/org-chart/nodes/:id/sync', 'HR_ORG', 'edit', org.syncNodeFromHR],
+  ['POST', '/org-chart/nodes/:id/photo', 'HR_ORG', 'edit', org.uploadPhoto],
+  ['GET', '/org-chart/nodes/:id/photo', 'HR_ORG', 'view', org.getPhoto],
+  ['POST', '/org-chart/import', 'HR_ORG', 'edit', org.importExcel],
+  ['GET', '/org-chart/export', 'HR_ORG', 'view', org.exportExcel],
+  ['GET', '/org-chart/template', 'HR_ORG', 'view', org.downloadTemplate],
+
+  ['GET', '/master/departments', null, null, common.getDepartments],
+  ['GET', '/master/notifications', null, null, common.getNotifications],
+  ['PATCH', '/master/notifications/mark-read', null, null, common.markNotificationsRead],
+  ['PUT', '/master/notifications/mark-read', null, null, common.markNotificationsRead],
+  ['POST', '/master/notifications/mark-read', null, null, common.markNotificationsRead],
+  ['GET', '/master/audit-logs', null, null, common.getAuditLogs],
+  ['GET', '/search', null, null, common.search],
+  ['GET', '/auth/profile', null, null, common.getProfile],
+  ['GET', '/auth/me', null, null, common.getProfile],
+];
+
+const compiled = R.map(([method, path, mod, action, handler]) => {
+  const keys = [];
+  const re = new RegExp(`^${path.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; })}/?$`);
+  if (typeof handler !== 'function') throw new Error(`No handler for ${method} ${path}`);
+  return { method, path, re, keys, mod, action, handler };
+});
+
+export function matchRoute(method, path) {
+  let pathMatched = false;
+  for (const r of compiled) {
+    const m = r.re.exec(path);
+    if (!m) continue;
+    pathMatched = true;
+    if (r.method !== method) continue;
+    const params = {};
+    r.keys.forEach((k, i) => { params[k] = decodeURIComponent(m[i + 1]); });
+    return { route: r, params };
+  }
+  return { route: null, pathMatched };
+}
+
+export const canDo = (user, mod, action) => !mod || user?.roleCode === 'SUPER_ADMIN' || user?.permissions?.[mod]?.[action] === true;
+
+// Run one API call. Returns { status, body } like an HTTP response.
+export async function dispatch({ method, path, query = {}, body, user, db }) {
+  const { route, params, pathMatched } = matchRoute(method.toUpperCase(), path);
+  if (!route) {
+    return { status: 404, body: { success: false, message: pathMatched ? 'Method not allowed' : 'This part of the ERP is not available in the SharePoint version yet.' } };
+  }
+  if (!canDo(user, route.mod, route.action)) {
+    return { status: 403, body: { success: false, message: 'You do not have permission for this action. Ask your SharePoint site owner to add you to the right ERP group.' } };
+  }
+  try {
+    const result = await route.handler({ db, params, query, body: body ?? {}, user });
+    if (result && result.__blob) return { status: 200, blob: result.__blob, fileName: result.__fileName };
+    const { __status, ...rest } = result || {};
+    return { status: __status || 200, body: rest };
+  } catch (e) {
+    if (e instanceof HttpError) return { status: e.status, body: { success: false, message: e.message } };
+    if (e.status === 403 || e.status === 401) return { status: 403, body: { success: false, message: 'SharePoint denied access to this data. You may not be in the group that can see it.' } };
+    console.error('[ERP SharePoint]', method, path, e);
+    return { status: 500, body: { success: false, message: e.message || 'Something went wrong' } };
+  }
+}
+
+export const ROUTES = compiled;

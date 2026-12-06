@@ -264,11 +264,28 @@ const MenuItem = ({ item, hasPermission, isSuperAdmin, collapsed, onMobileClose 
   );
 };
 
+// Hide section headings whose items are all hidden for this user
+const canSee = (item, hasPermission, isSuperAdmin) => {
+  if (item.superAdminOnly && !isSuperAdmin()) return false;
+  if (item.children) return item.children.some((c) => (!c.superAdminOnly || isSuperAdmin()) && hasPermission(c.code, 'view'));
+  return hasPermission(item.code, 'view');
+};
+const visibleMenu = (items, hasPermission, isSuperAdmin) => items.filter((item, i) => {
+  if (item.type !== 'section') return true;
+  for (let j = i + 1; j < items.length && items[j].type !== 'section'; j++) {
+    if (canSee(items[j], hasPermission, isSuperAdmin)) return true;
+  }
+  return false;
+});
+
 export default function Sidebar({ mobileOpen, onClose, collapsed, onToggleCollapse }) {
   const { hasPermission, isSuperAdmin, user, logout } = useAuth();
   const navigate = useNavigate();
 
-  const handleLogout = async () => { await logout(); navigate('/login'); };
+  const handleLogout = async () => {
+    if (user?.isSharePoint) return; // signed in through SharePoint
+    await logout(); navigate('/login');
+  };
 
   return (
     <>
@@ -324,7 +341,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed, onToggleCollap
 
         {/* Navigation */}
         <nav style={{ padding: '6px 0 100px', flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
-          {menuItems.map((item, i) => (
+          {visibleMenu(menuItems, hasPermission, isSuperAdmin).map((item, i) => (
             <MenuItem
               key={`${item.code || item.label}-${i}`}
               item={item}
@@ -347,7 +364,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed, onToggleCollap
           {!collapsed && user && (
             <button
               onClick={handleLogout}
-              title="Sign out"
+              title={user?.isSharePoint ? `${user?.email || ''} (signed in through SharePoint)` : 'Sign out'}
               style={{
                 width: '100%', background: 'none', border: 'none', cursor: 'pointer',
                 display: 'flex', alignItems: 'center', gap: '9px',
@@ -381,7 +398,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed, onToggleCollap
                   {user?.roleName}
                 </div>
               </div>
-              <LogOut size={13} color="rgba(255,255,255,0.25)" style={{ flexShrink: 0 }} />
+              {!user?.isSharePoint && <LogOut size={13} color="rgba(255,255,255,0.25)" style={{ flexShrink: 0 }} />}
             </button>
           )}
 

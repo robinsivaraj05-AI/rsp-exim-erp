@@ -1,0 +1,125 @@
+// One-time setup of the ERP in a SharePoint site (safe to run again):
+//   • one list per table, with typed and indexed columns
+//   • the "ERP Files" document library for uploads
+//   • the groups "ERP HR Managers" and "ERP HR Staff"
+//   • list permissions: payroll lists only for HR Managers (and site owners)
+//   • starting data: departments, leave types, attendance codes, payroll settings
+import { TABLES, SEED, listTitle, fieldName, FILES_LIBRARY, GROUPS } from './schema';
+import { encodeTitle, odataString } from './store/spClient';
+
+const ROLE_CONTRIBUTE = 3; // SP.RoleType.Contributor
+
+const xmlEscape = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+function fieldXml(col, type, indexed) {
+  const name = fieldName(col);
+  const common = `DisplayName="${xmlEscape(col)}" Name="${name}" StaticName="${name}"`;
+  const idx = indexed ? ' Indexed="TRUE"' : '';
+  switch (type) {
+    case 'n': return `<Field Type="Note" ${common} RichText="FALSE" NumLines="6" />`;
+    case 'num':
+    case 'b': return `<Field Type="Number" ${common}${idx} />`;
+    default: return `<Field Type="Text" ${common} MaxLength="255"${idx} />`;
+  }
+}
+
+async function listExists(sp, title) {
+  try { await sp.request(`/_api/web/lists/getbytitle('${encodeTitle(title)}')?$select=Id`); return true; }
+  catch (e) { if (e.status === 404) return false; throw e; }
+}
+
+async function ensureList(sp, title, baseTemplate, description) {
+  if (await listExists(sp, title)) return false;
+  await sp.request('/_api/web/lists', { method: 'POST', body: { Title: title, BaseTemplate: baseTemplate, Description: description, ContentTypesEnabled: false } });
+  return true;
+}
+
+async function ensureFields(sp, table) {
+  const t = TABLES[table];
+  const path = `/_api/web/lists/getbytitle('${encodeTitle(listTitle(table))}')/fields`;
+  const existing = new Set((await sp.request(`${path}?$select=InternalName`)).value.map((f) => f.InternalName));
+  const index = new Set(t.index || []);
+  let added = 0;
+  for (const [col, type] of Object.entries(t.cols)) {
+    if (existing.has(fieldName(col))) continue;
+    // Options 8 = use our internal name, 16 = show the column in the default view
+    await sp.request(`${path}/CreateFieldAsXml`, { method: 'POST', body: { parameters: { SchemaXml: fieldXml(col, type, index.has(col)), Options: 8 | 16 } } });
+    added++;
+  }
+  return added;
+}
+
+async function ensureGroup(sp, name, description) {
+  try {
+    return (await sp.request(`/_api/web/sitegroups/getbyname(${odataString(name)})?$select=Id`)).Id;
+  } catch (e) {
+    if (e.status !== 404) throw e;
+    const g = await sp.request('/_api/web/sitegroups', { method: 'POST', body: { Title: name, Description: description } });
+    return g.Id;
+  }
+}
+
+// Only the ERP groups (and the site owners) can open an ERP list
+async function securePath(sp, path, groupIds, roleDefId) {
+  const info = await sp.request(`${path}?$select=HasUniqueRoleAssignments`);
+  if (!info.HasUniqueRoleAssignments) {
+    await sp.request(`${path}/breakroleinheritance(copyRoleAssignments=true,clearSubscopes=true)`, { method: 'POST' });
+  }
+  // Remove the site's Members and Visitors groups from this list
+  const assoc = await Promise.all(['AssociatedMemberGroup', 'AssociatedVisitorGroup'].map((g) =>
+    sp.request(`/_api/web/${g}?$select=Id`).then((j) => j.Id).catch(() => null)));
+  const current = new Set((await sp.request(`${path}/roleassignments?$select=PrincipalId`)).value.map((r) => r.PrincipalId));
+  for (const id of assoc) {
+    if (id && current.has(id)) await sp.request(`${path}/roleassignments/getbyprincipalid(${id})`, { method: 'DELETE' });
+  }
+  for (const gid of groupIds) {
+    await sp.request(`${path}/roleassignments/addroleassignment(principalid=${gid},roledefid=${roleDefId})`, { method: 'POST' });
+  }
+}
+
+export async function checkSetup(sp) {
+  const j = await sp.request(`/_api/web/lists?$select=Title&$filter=${encodeURIComponent("startswith(Title,'ERP ')")}&$top=500`);
+  const have = new Set(j.value.map((l) => l.Title));
+  const missing = Object.keys(TABLES).filter((t) => !have.has(listTitle(t)));
+  if (!have.has(FILES_LIBRARY)) missing.push(FILES_LIBRARY);
+  return { ready: missing.length === 0, missing };
+}
+
+export async function provision(sp, store, onProgress = () => {}) {
+  const tables = Object.keys(TABLES);
+  const steps = tables.length * 2 + 4;
+  let step = 0;
+  const report = (msg) => onProgress({ message: msg, percent: Math.round((++step / steps) * 100) });
+
+  // 1. Lists and columns
+  for (const table of tables) {
+    const created = await ensureList(sp, listTitle(table), 100, `RSP EXIM ERP data (${table}). Managed by the ERP — please do not rename columns.`);
+    report(`${created ? 'Created' : 'Checked'} list ${listTitle(table)}`);
+    await ensureFields(sp, table);
+  }
+  await ensureList(sp, FILES_LIBRARY, 101, 'RSP EXIM ERP uploads: employee documents and org chart photos.');
+  report(`Checked library ${FILES_LIBRARY}`);
+
+  // 2. Groups and permissions
+  const managers = await ensureGroup(sp, GROUPS.managers, 'RSP EXIM ERP: full access to HR & Payroll, including salaries.');
+  const staff = await ensureGroup(sp, GROUPS.staff, 'RSP EXIM ERP: employees, org chart, attendance and leave (no payroll).');
+  report('Checked ERP groups');
+  const contribute = (await sp.request(`/_api/web/roledefinitions/getbytype(${ROLE_CONTRIBUTE})?$select=Id`)).Id;
+  for (const table of tables) {
+    const groups = TABLES[table].access === 'payroll' ? [managers] : [managers, staff];
+    await securePath(sp, `/_api/web/lists/getbytitle('${encodeTitle(listTitle(table))}')`, groups, contribute);
+    report(`Secured ${listTitle(table)}`);
+  }
+  await securePath(sp, `/_api/web/lists/getbytitle('${encodeTitle(FILES_LIBRARY)}')`, [managers, staff], contribute);
+  report('Secured ERP Files');
+
+  // 3. Starting data (only into empty lists)
+  for (const [table, rows] of Object.entries(SEED)) {
+    const existing = await store.select(table);
+    if (existing.length) continue;
+    for (const r of rows) await store.insert(table, r);
+  }
+  report('Added starting data');
+  return { managersGroupId: managers, staffGroupId: staff };
+}
+

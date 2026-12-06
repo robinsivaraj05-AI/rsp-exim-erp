@@ -83,7 +83,7 @@ function collectEdges(flat) {
 // ── Photo URL helper ───────────────────────────────────────────────────────────
 const photoSrc = node =>
   node?.employee_photo
-    ? (node.employee_photo.startsWith('http') ? node.employee_photo : `http://localhost:5000${node.employee_photo}`)
+    ? (/^(https?:|blob:|data:)/.test(node.employee_photo) ? node.employee_photo : `http://localhost:5000${node.employee_photo}`)
     : null;
 
 // ── Org Card ───────────────────────────────────────────────────────────────────

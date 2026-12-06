@@ -19,12 +19,14 @@
     "groupId": "5c03119e-3074-46fd-976b-c60198311f70", // Advanced
     "group": { "default": "RSP EXIM" },
     "title": { "default": "RSP EXIM ERP" },
-    "description": { "default": "Shows the RSP EXIM ERP (sales, purchase, inventory, logistics, finance, HR) on this page." },
+    "description": { "default": "RSP EXIM ERP — HR & Payroll, with data stored in SharePoint lists." },
     "officeFabricIconFontName": "BusinessCenterLogo",
     "properties": {
-      "erpUrl": "https://rsp-exim-erp-web.azurestaticapps.net/",
+      "dataSiteUrl": "",
+      "useExternalUrl": false,
+      "erpUrl": "",
       "title": "RSP EXIM ERP",
-      "showHeader": true,
+      "showHeader": false,
       "fillScreen": true,
       "height": 900
     }

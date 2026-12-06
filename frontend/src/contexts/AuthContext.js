@@ -5,11 +5,14 @@ import toast from 'react-hot-toast';
 
 const AuthContext = createContext(null);
 
-export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+// `initialUser` is used by the SharePoint version: the signed-in SharePoint
+// user is the ERP user, so there is no login page and no stored token.
+export const AuthProvider = ({ children, initialUser = null }) => {
+  const [user, setUser] = useState(initialUser);
+  const [loading, setLoading] = useState(!initialUser);
 
   useEffect(() => {
+    if (initialUser) return;
     const stored = localStorage.getItem('user');
     if (stored) {
       try {
@@ -19,7 +22,7 @@ export const AuthProvider = ({ children }) => {
       }
     }
     setLoading(false);
-  }, []);
+  }, [initialUser]);
 
   const saveSession = useCallback(({ accessToken, refreshToken, user: userData }) => {
     localStorage.setItem('accessToken', accessToken);
@@ -41,6 +44,10 @@ export const AuthProvider = ({ children }) => {
   }, [saveSession]);
 
   const logout = useCallback(async () => {
+    if (user?.isSharePoint) {
+      toast('You are signed in with your Microsoft 365 account. Sign out from SharePoint.');
+      return;
+    }
     try {
       const refreshToken = localStorage.getItem('refreshToken');
       await logoutAPI(refreshToken);
@@ -49,7 +56,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.clear();
     setUser(null);
     toast.success('Logged out successfully');
-  }, []);
+  }, [user]);
 
   const hasPermission = useCallback((moduleCode, action = 'view') => {
     if (!user) return false;
@@ -63,7 +70,7 @@ export const AuthProvider = ({ children }) => {
   const updateUser = useCallback((updates) => {
     const updated = { ...user, ...updates };
     setUser(updated);
-    localStorage.setItem('user', JSON.stringify(updated));
+    if (!updated.isSharePoint) localStorage.setItem('user', JSON.stringify(updated));
   }, [user]);
 
   return (

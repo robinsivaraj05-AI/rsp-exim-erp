@@ -39,7 +39,7 @@ const getDeptColor = (dept) => {
 
 const photoUrl = (node) => {
   if (!node?.employee_photo) return null;
-  return node.employee_photo.startsWith('http') ? node.employee_photo : `http://localhost:5000${node.employee_photo}`;
+  return /^(https?:|blob:|data:)/.test(node.employee_photo) ? node.employee_photo : `http://localhost:5000${node.employee_photo}`;
 };
 
 // ── Avatar ──────────────────────────────────────────────────────────────────────
