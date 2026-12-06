@@ -14,6 +14,7 @@
 //                       customers and products read-only
 //   ERP Sales         → customers, CRM leads, quotations, sales orders, sales
 //                       invoices and receipts
+//   ERP Logistics     → shipments (imports and exports) and shipping lines
 import { GROUPS } from './schema';
 import { nowIso } from './core';
 
@@ -25,6 +26,7 @@ const PURCHASE_MODULES = ['PURCHASE', 'SUPPLIER', 'PUR_REQ', 'PUR_PO', 'PUR_GRN'
 const INVENTORY_MODULES = ['INVENTORY', 'INV_PROD', 'INV_STK', 'INV_WHSE'];
 const FINANCE_MODULES = ['FINANCE', 'FIN_CASH', 'FIN_JV', 'FIN_AP', 'FIN_AR', 'FIN_FXE', 'FIN_COA', 'FIN_RPT'];
 const SALES_MODULES = ['SALES', 'SALES_CUST', 'SALES_CRM', 'SALES_QT', 'SALES_SO', 'SALES_INV'];
+const LOGISTICS_MODULES = ['LOGISTICS', 'LOG_IMP'];
 
 // Give the higher of two permission sets (someone in two groups gets both)
 function grant(perms, modules, level) {
@@ -38,7 +40,7 @@ export function permissionsFor({ isOwner, groups }) {
   const perms = {};
   const inGroup = (g) => groups.includes(g);
   if (isOwner) {
-    grant(perms, [...HR_MODULES, ...PURCHASE_MODULES, ...INVENTORY_MODULES, ...FINANCE_MODULES, ...SALES_MODULES], ALL);
+    grant(perms, [...HR_MODULES, ...PURCHASE_MODULES, ...INVENTORY_MODULES, ...FINANCE_MODULES, ...SALES_MODULES, ...LOGISTICS_MODULES], ALL);
     return perms;
   }
   if (inGroup(GROUPS.managers)) grant(perms, HR_MODULES, ALL);
@@ -61,14 +63,15 @@ export function permissionsFor({ isOwner, groups }) {
     grant(perms, ['SALES', 'SALES_CUST', 'SALES_SO'], VIEW);
   }
   if (inGroup(GROUPS.sales)) grant(perms, SALES_MODULES, WORK);
+  if (inGroup(GROUPS.logistics)) grant(perms, LOGISTICS_MODULES, WORK);
   return perms;
 }
 
 export function roleOf({ isOwner, groups }) {
   if (isOwner) return { roleCode: 'SP_OWNER', roleName: 'Site owner' };
-  const mine = [GROUPS.managers, GROUPS.staff, GROUPS.purchase, GROUPS.stores, GROUPS.finance, GROUPS.sales].filter((g) => groups.includes(g));
+  const mine = [GROUPS.managers, GROUPS.staff, GROUPS.purchase, GROUPS.stores, GROUPS.finance, GROUPS.sales, GROUPS.logistics].filter((g) => groups.includes(g));
   if (!mine.length) return { roleCode: 'NONE', roleName: 'No ERP access' };
-  const code = { [GROUPS.managers]: 'HR_MANAGER', [GROUPS.staff]: 'HR_STAFF', [GROUPS.purchase]: 'PURCHASE', [GROUPS.stores]: 'STORES', [GROUPS.finance]: 'FINANCE', [GROUPS.sales]: 'SALES' };
+  const code = { [GROUPS.managers]: 'HR_MANAGER', [GROUPS.staff]: 'HR_STAFF', [GROUPS.purchase]: 'PURCHASE', [GROUPS.stores]: 'STORES', [GROUPS.finance]: 'FINANCE', [GROUPS.sales]: 'SALES', [GROUPS.logistics]: 'LOGISTICS' };
   return { roleCode: code[mine[0]], roleName: mine.join(', ') };
 }
 

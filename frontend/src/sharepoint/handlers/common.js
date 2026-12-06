@@ -76,6 +76,11 @@ async function search({ db, query, user }) {
         .map((o) => ({ id: o.id, type: 'sales_order', title: o.order_number, subtitle: `Sales Order · ${byId.get(o.customer_id)?.company_name || ''} · ${o.status}`, link: '/sales/orders' })));
     }
   }
+  if (may(user, 'LOG_IMP')) {
+    results.push(...(await db.all('shipments'))
+      .filter((x) => like(x.shipment_number, q) || like(x.bl_number, q) || like(x.container_number, q)).slice(0, 5)
+      .map((x) => ({ id: x.id, type: 'shipment', title: x.shipment_number, subtitle: `Shipment · ${x.shipment_type} · ${x.status}`, link: '/logistics/shipments' })));
+  }
   if (may(user, 'INV_PROD')) {
     const [products, cats] = await Promise.all([db.all('products'), db.all('product_categories')]);
     const catName = new Map(cats.map((c) => [c.id, c.category_name]));

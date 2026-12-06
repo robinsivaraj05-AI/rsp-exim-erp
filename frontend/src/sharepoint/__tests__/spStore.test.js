@@ -35,13 +35,19 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   const finance = mock.groups.get('ERP Finance');
   expect([...mock.lists.get('ERP Purchase Orders').roles].sort()).toEqual([3, purchase, stores, finance].sort());
   const sales = mock.groups.get('ERP Sales');
-  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance, sales].sort());
+  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance, sales, mock.groups.get('ERP Logistics')].sort());
   // Sales lists: Sales + Finance; Sales may read products but not change them
   expect([...mock.lists.get('ERP Sales Invoices').roles].sort()).toEqual([3, sales, finance].sort());
   const products = mock.lists.get('ERP Products');
   expect(products.roleDefs.get(sales)).toBe(1073741826);
   expect(products.roleDefs.get(purchase)).toBe(1073741827);
   expect(mock.lists.get('ERP Stock Balances').roles.has(sales)).toBe(false);
+  // Logistics lists: Logistics only; it may read suppliers, customers and products
+  const logistics = mock.groups.get('ERP Logistics');
+  expect([...mock.lists.get('ERP Shipments').roles].sort()).toEqual([3, logistics].sort());
+  for (const l of ['ERP Suppliers', 'ERP Customers', 'ERP Products']) expect(mock.lists.get(l).roleDefs.get(logistics)).toBe(1073741826);
+  expect(mock.lists.get('ERP Shipping Lines').items).toHaveLength(5);
+  expect(mock.lists.get('ERP Shipping Lines').fields.has('name_x')).toBe(true);
   // Ledger: Finance + HR Managers (payroll posts journals); the rest of Finance: Finance only
   expect([...mock.lists.get('ERP Journal Entries').roles].sort()).toEqual([3, finance, managers].sort());
   expect([...mock.lists.get('ERP Bank Accounts').roles].sort()).toEqual([3, finance].sort());
@@ -166,4 +172,17 @@ test('the sales handlers run on SharePoint lists', async () => {
   const invs = (await call('GET', '/sales/invoices')).body.data;
   expect(invs[0]).toMatchObject({ status: 'paid', balance_due: 0, customer_name: 'Marina Heights', order_number: so.order_number });
   expect((await call('GET', '/sales/customers')).body.data[0]).toMatchObject({ total_ordered: 2100 });
+});
+
+test('the logistics handlers run on SharePoint lists', async () => {
+  await provision(sp, store);
+  user = await loadSharePointUser(sp);
+  const call = (method, path, opts = {}) => dispatch({ method, path, user, db, ...opts });
+  const lines = (await call('GET', '/logistics/shipping-lines')).body.data;
+  const r = await call('POST', '/logistics/shipments', { body: { shipment_type: 'import', shipment_date: '2026-12-01', shipping_line_id: lines[0].id, cargo_value: 1000, freight_cost: 100, items: [{ quantity: 2, description: 'Motor' }] } });
+  expect(r.status).toBe(201);
+  await call('PATCH', `/logistics/shipments/${r.body.data.id}/status`, { body: { status: 'in_transit' } });
+  const list = (await call('GET', '/logistics/shipments')).body.data;
+  expect(list[0]).toMatchObject({ shipment_number: 'SHP-00001', status: 'in_transit', total_landed_cost: 1100, shipping_line_name: lines[0].name });
+  expect((await call('GET', `/logistics/shipments/${r.body.data.id}`)).body.data.items).toHaveLength(1);
 });

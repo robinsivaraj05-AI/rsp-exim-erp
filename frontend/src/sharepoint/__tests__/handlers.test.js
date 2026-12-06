@@ -195,7 +195,7 @@ test('permissions follow SharePoint groups', async () => {
   expect((await call('GET', '/hr/employees', { user: staff })).status).toBe(200);
   const nobody = buildUser({ id: 9, name: 'Guest', email: 'g@example.com', isOwner: false, groups: [] });
   expect((await call('GET', '/hr/employees', { user: nobody })).status).toBe(403);
-  expect((await call('GET', '/logistics/shipments')).status).toBe(404);
+  expect((await call('GET', '/production/orders')).status).toBe(404);
 });
 
 test('axios adapter returns the same shapes as the Node API', async () => {
@@ -652,4 +652,61 @@ test('sales: orders with tax, overdue invoices, search and permissions', async (
   expect((await call('GET', '/sales/customers')).status).toBe(403);
   expect(seller.roleCode).toBe('SALES');
   expect(seller.permissions.SALES_SO).toMatchObject({ view: true, create: true, edit: true, delete: false });
+});
+
+// ── Logistics ───────────────────────────────────────────────────────────────
+const shipper = buildUser({ id: 13, name: 'Layla Logistics', email: 'layla@example.com', isOwner: false, groups: ['ERP Logistics'] });
+const lcall = (method, path, opts = {}) => call(method, path, { user: shipper, ...opts });
+
+test('logistics: shipments, landed cost, status dates and dashboard', async () => {
+  const lines = (await lcall('GET', '/logistics/shipping-lines')).body.data;
+  expect(lines.map((l) => l.code)).toEqual(['CMA', 'EMI', 'EVERGRN', 'MAERSK', 'MSC']);
+  const c = await addCustomer({ company_name: 'Sohar Port Authority' });
+  const msc = lines.find((l) => l.code === 'MSC');
+  expect((await lcall('POST', '/logistics/shipments', { body: { shipment_date: '2026-12-01' } })).status).toBe(400);
+  const r = await lcall('POST', '/logistics/shipments', { body: {
+    shipment_type: 'export', shipment_date: '2026-12-01', customer_id: c.id, shipping_line_id: String(msc.id), incoterms: 'FOB',
+    bl_number: 'MEDU123', container_number: 'MSCU999', cargo_value: 10000, freight_cost: '800', insurance_cost: 50.5, customs_duty: 0, other_charges: 25,
+    items: [{ product_id: '', quantity: 3, unit: 'PCS', gross_weight_kg: 120, volume_cbm: 1.5, description: 'Handrail set' }],
+  } });
+  expect(r.status).toBe(201);
+  expect(r.body.data.shipment_number).toBe('SHP-00001');
+  const id = r.body.data.id;
+  const one = (await lcall('GET', `/logistics/shipments/${id}`)).body.data;
+  expect(one).toMatchObject({ status: 'draft', total_landed_cost: 10875.5, customer_name: 'Sohar Port Authority', shipping_line_name: 'MSC Mediterranean Shipping' });
+  expect(one.items[0]).toMatchObject({ description: 'Handrail set', quantity: 3, unit: 'PCS', total_weight_kg: 120, volume_cbm: 1.5 });
+  expect(one.documents).toEqual([]);
+
+  expect((await lcall('PATCH', `/logistics/shipments/${id}/status`, { body: { status: 'lost' } })).status).toBe(400);
+  await lcall('PATCH', `/logistics/shipments/${id}/status`, { body: { status: 'in_transit', atd_date: '2026-12-02' } });
+  await lcall('PATCH', `/logistics/shipments/${id}/status`, { body: { status: 'arrived' } });
+  const moved = await db.get('shipments', id);
+  expect(moved.atd_date).toBe('2026-12-02');
+  expect(moved.ata_date).toBeTruthy();
+
+  await lcall('POST', '/logistics/shipments', { body: { shipment_type: 'import', shipment_date: '2026-11-01', cargo_value: 500 } });
+  const imports = (await lcall('GET', '/logistics/shipments', { query: { type: 'import' } })).body;
+  expect(imports.data.map((s) => s.shipment_number)).toEqual(['SHP-00002']);
+  expect((await lcall('GET', '/logistics/shipments', { query: { search: 'MSCU9' } })).body.data.map((s) => s.id)).toEqual([id]);
+  const dash = (await lcall('GET', '/logistics/dashboard')).body.data;
+  expect(dash.stats).toMatchObject({ total: 2, imports: 1, exports: 1, in_transit: 0, pending: 1, total_value: 11375.5 });
+  expect(dash.recent_shipments).toHaveLength(2);
+  const found = (await lcall('GET', '/search', { query: { q: 'SHP' } })).body.data.results;
+  expect(found.map((x) => x.type)).toEqual(['shipment', 'shipment']);
+});
+
+test('logistics permissions follow SharePoint groups', async () => {
+  expect(shipper.roleCode).toBe('LOGISTICS');
+  expect(shipper.permissions.LOG_IMP).toMatchObject({ view: true, create: true, edit: true, delete: false });
+  // Logistics picks customers and products for shipments, nothing else of Sales or Inventory
+  expect((await lcall('GET', '/sales/customers/list')).status).toBe(200);
+  expect((await lcall('GET', '/inventory/products/list')).status).toBe(200);
+  expect((await lcall('GET', '/sales/customers')).status).toBe(403);
+  expect((await lcall('GET', '/inventory/products')).status).toBe(403);
+  expect((await lcall('GET', '/purchase/orders')).status).toBe(403);
+  expect((await lcall('GET', '/hr/employees')).status).toBe(403);
+  // Other groups cannot open shipments; site owners can
+  for (const u of [manager, fin, seller, buyer]) expect((await call('GET', '/logistics/shipments', { user: u })).status).toBe(403);
+  expect((await call('GET', '/logistics/shipments', { user: owner })).status).toBe(200);
+  expect((await call('GET', '/sales/customers/list', { user: buyer })).status).toBe(403);
 });

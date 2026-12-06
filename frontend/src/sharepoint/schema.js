@@ -27,8 +27,10 @@
 //   finance – ERP Finance only (bank, vouchers, fixed expenses and assets…)
 //   sales   – ERP Sales + ERP Finance (Finance works sales invoices and
 //             receipts as Accounts Receivable)
+//   logistics – ERP Logistics only (shipments and shipping lines)
 // `readers` adds groups that may read a list but not change it (Sales reads
-// products for quotation and order lines).
+// products for quotation and order lines; Logistics reads suppliers,
+// customers and products for shipments).
 // ============================================================
 
 export const LIST_PREFIX = 'ERP ';
@@ -273,7 +275,7 @@ const T = {
   },
   // ── Purchase (access: supply = ERP Purchase + ERP Stores) ─────────────────
   suppliers: {
-    title: 'Suppliers', access: 'supply',
+    title: 'Suppliers', access: 'supply', readers: ['logistics'],
     cols: {
       supplier_code: 't', company_name: 't', contact_person: 't', email: 't', phone: 't', mobile: 't', website: 't',
       address_line1: 't', address_line2: 't', city: 't', state_province: 't', postal_code: 't', country_code: 't',
@@ -423,7 +425,7 @@ const T = {
     defaults: { is_active: 1 },
   },
   products: {
-    title: 'Products', access: 'supply', readers: ['sales'],
+    title: 'Products', access: 'supply', readers: ['sales', 'logistics'],
     cols: {
       product_code: 't', product_name: 't', description: 'n', category_id: 'num', unit_id: 'num', barcode: 't', hs_code: 't',
       product_type: 't', cost_price: 'num', selling_price: 'num', currency_code: 't', track_inventory: 'b',
@@ -614,7 +616,7 @@ const T = {
 
   // ── Sales (access: sales) ────────────────────────────────────────────────
   customers: {
-    title: 'Customers', access: 'sales',
+    title: 'Customers', access: 'sales', readers: ['logistics'],
     cols: {
       customer_code: 't', company_name: 't', contact_person: 't', email: 't', phone: 't', mobile: 't', website: 't',
       address_line1: 't', address_line2: 't', city: 't', state_province: 't', postal_code: 't', country_code: 't', tax_id: 't',
@@ -707,6 +709,47 @@ const T = {
     cols: { payment_id: 'num', invoice_id: 'num', allocated_amount: 'num', created_at: 'dt' },
     index: ['payment_id', 'invoice_id'],
   },
+
+  // ── Logistics (access: logistics) ────────────────────────────────────────
+  shipping_lines: {
+    title: 'Shipping Lines', access: 'logistics',
+    cols: { code: 't', name: 't', contact_email: 't', contact_phone: 't', website: 't', is_active: 'b', created_at: 'dt' },
+    index: ['code', 'is_active'],
+    defaults: { is_active: 1 },
+  },
+  shipments: {
+    title: 'Shipments', access: 'logistics',
+    cols: {
+      shipment_number: 't', shipment_type: 't', shipment_date: 'd', eta_date: 'd', atd_date: 'd', ata_date: 'd',
+      supplier_id: 'num', customer_id: 'num', shipping_line_id: 'num', freight_forwarder: 't', customs_broker: 't',
+      transport_mode: 't', vessel_name: 't', voyage_number: 't', flight_number: 't', container_number: 't', container_type: 't',
+      bl_number: 't', port_of_loading: 't', port_of_discharge: 't', country_of_origin: 't', country_of_dest: 't',
+      currency_code: 't', exchange_rate: 'num', cargo_value: 'num', freight_cost: 'num', insurance_cost: 'num', customs_duty: 'num',
+      other_charges: 'num', total_landed_cost: 'num', incoterms: 't', po_id: 'num', so_id: 'num', invoice_ref: 't',
+      status: 't', notes: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['shipment_number', 'shipment_type', 'status'],
+    defaults: {
+      transport_mode: 'sea', currency_code: 'AED', exchange_rate: 1, cargo_value: 0, freight_cost: 0, insurance_cost: 0,
+      customs_duty: 0, other_charges: 0, total_landed_cost: 0, status: 'draft',
+    },
+  },
+  shipment_items: {
+    title: 'Shipment Items', access: 'logistics',
+    cols: {
+      shipment_id: 'num', product_id: 'num', description: 'n', hs_code: 't', quantity: 'num', unit_id: 'num', unit: 't',
+      unit_weight_kg: 'num', total_weight_kg: 'num', volume_cbm: 'num', packages: 'num', declared_value: 'num',
+    },
+    index: ['shipment_id'],
+  },
+  shipment_documents: {
+    title: 'Shipment Documents', access: 'logistics',
+    cols: {
+      shipment_id: 'num', document_type: 't', document_name: 't', document_number: 't', issue_date: 'd', expiry_date: 'd',
+      file_path: 't', notes: 'n', uploaded_by: 'num', created_at: 'dt',
+    },
+    index: ['shipment_id'],
+  },
 };
 
 export const TABLES = T;
@@ -723,6 +766,7 @@ export const GROUPS = {
   stores: 'ERP Stores',
   finance: 'ERP Finance',
   sales: 'ERP Sales',
+  logistics: 'ERP Logistics',
 };
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -757,8 +801,14 @@ export const SEED = {
       ['PROD_CODE', 'PRD'], ['WH', 'WH'], ['MOV', 'MOV'], ['ISS', 'ISS'], ['ADJ', 'ADJ'],
       ['JOURNAL_ENTRY', 'JV'], ['PAYMENT_VOUCHER', 'PV'], ['RECEIPT_VOUCHER', 'RV'], ['BANK_TXN', 'BT'], ['FIXED_ASSET', 'FA'],
       ['CUST', 'CST'], ['LEAD', 'LEAD'], ['SQ', 'SQ'], ['SO', 'SO'], ['SINV', 'INV'], ['RCPT', 'RCP'],
+      ['SHP', 'SHP'],
     ].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 5 })),
   ],
+
+  shipping_lines: [
+    ['MSC', 'MSC Mediterranean Shipping'], ['MAERSK', 'Maersk Line'], ['CMA', 'CMA CGM Group'],
+    ['EVERGRN', 'Evergreen Marine'], ['EMI', 'Emirates SkyCargo'],
+  ].map(([code, name]) => ({ code, name, is_active: 1 })),
 
   product_categories: [
     ['RAW', 'Raw Materials', 'Input materials used in production'],

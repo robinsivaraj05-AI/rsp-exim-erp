@@ -4,6 +4,7 @@ import inventory from './handlers/inventory';
 import finance from './handlers/finance';
 import fxe from './handlers/fixedExpenses';
 import sales from './handlers/sales';
+import logistics from './handlers/logistics';
 
 export async function seedDemoData(db) {
   const people = [
@@ -36,6 +37,7 @@ export async function seedDemoData(db) {
   await seedPurchaseDemo(db);
   await seedFinanceDemo(db);
   await seedSalesDemo(db);
+  await seedLogisticsDemo(db);
 }
 
 // Suppliers, products, an approved and received order, and an issue slip,
@@ -162,4 +164,34 @@ export async function seedSalesDemo(db) {
   })).data;
   await call(sales.createSalesInvoice, { customer_id: cust[2].id, sales_order_id: amc.id, invoice_date: '2026-10-15', total_amount: 50400 });
   await call(sales.createCustomerPayment, { customer_id: cust[2].id, payment_date: '2026-11-20', amount: 30000, payment_method: 'bank_transfer', reference_no: 'SHJ-PAY-7781' });
+}
+
+// An import on the water, an export being booked and a delivered import
+export async function seedLogisticsDemo(db) {
+  const user = { id: 1, username: 'owner@example.com' };
+  const call = (fn, body = {}, params = {}) => fn({ db, body, params, query: {}, user });
+  const lines = new Map((await db.all('shipping_lines')).map((l) => [l.code, l.id]));
+  const [supplier] = await db.all('suppliers');
+  const [customer] = await db.all('customers');
+  const motor = (await db.all('products')).find((p) => p.product_name === 'Door Operator Motor');
+  const imp = (await call(logistics.createShipment, {
+    shipment_type: 'import', shipment_date: '2026-11-18', eta_date: '2026-12-12', supplier_id: supplier?.id, shipping_line_id: lines.get('MSC'),
+    vessel_name: 'MSC Aurora', voyage_number: 'FA647E', bl_number: 'MEDUSH4471203', container_number: 'MSCU7781203', container_type: '40HC',
+    port_of_loading: 'Shanghai', port_of_discharge: 'Jebel Ali', country_of_origin: 'CHN', country_of_dest: 'ARE', incoterms: 'CIF',
+    cargo_value: 182000, freight_cost: 9800, insurance_cost: 1200, customs_duty: 9100, other_charges: 2400,
+    items: [{ product_id: motor?.id, quantity: 20, unit: 'PCS', gross_weight_kg: 640, volume_cbm: 4.2 }],
+  })).data;
+  await call(logistics.updateShipmentStatus, { status: 'in_transit', atd_date: '2026-11-20' }, { id: imp.id });
+  const exp = (await call(logistics.createShipment, {
+    shipment_type: 'export', shipment_date: '2026-12-04', eta_date: '2026-12-20', customer_id: customer?.id, shipping_line_id: lines.get('MAERSK'),
+    port_of_loading: 'Jebel Ali', port_of_discharge: 'Sohar', country_of_origin: 'ARE', country_of_dest: 'OMN', incoterms: 'FOB', container_type: '20GP',
+    cargo_value: 64000, freight_cost: 2100, notes: 'Escalator step chain and handrails',
+  })).data;
+  await call(logistics.updateShipmentStatus, { status: 'booked' }, { id: exp.id });
+  const done = (await call(logistics.createShipment, {
+    shipment_type: 'import', shipment_date: '2026-09-02', eta_date: '2026-09-25', supplier_id: supplier?.id, shipping_line_id: lines.get('CMA'),
+    bl_number: 'CMDU9921045', container_number: 'CMAU4410921', container_type: '20GP', port_of_loading: 'Genoa', port_of_discharge: 'Jebel Ali',
+    incoterms: 'FOB', cargo_value: 74500, freight_cost: 5200, insurance_cost: 600, customs_duty: 3725,
+  })).data;
+  await call(logistics.updateShipmentStatus, { status: 'delivered', atd_date: '2026-09-04', ata_date: '2026-09-24' }, { id: done.id });
 }

@@ -1,6 +1,6 @@
 // Maps the ERP's API paths to the in-browser handlers.
 // The table mirrors backend/src/routes/hrRoutes.js, orgChartRoutes.js,
-// purchaseRoutes.js, inventoryRoutes.js, financeRoutes.js, salesRoutes.js and the master/search/auth routes the
+// purchaseRoutes.js, inventoryRoutes.js, financeRoutes.js, salesRoutes.js, logisticsRoutes.js and the master/search/auth routes the
 // pages use, including the authorize(module, action) checks. Purchase and
 // inventory use the module codes of the menu (PUR_PO, PUR_GRN, INV_STK, …).
 import hr from './handlers/hr';
@@ -13,6 +13,7 @@ import inventory from './handlers/inventory';
 import finance from './handlers/finance';
 import fxe from './handlers/fixedExpenses';
 import sales from './handlers/sales';
+import logistics from './handlers/logistics';
 import { HttpError } from './core';
 
 const R = [
@@ -218,7 +219,7 @@ const R = [
 
   ['GET', '/sales/dashboard', 'SALES_SO', 'view', sales.getSalesDashboard],
   ['GET', '/sales/customers', 'SALES_CUST', 'view', sales.getCustomers],
-  ['GET', '/sales/customers/list', 'SALES_CUST', 'view', sales.getCustomersList],
+  ['GET', '/sales/customers/list', null, null, customersList],
   ['POST', '/sales/customers', 'SALES_CUST', 'create', sales.createCustomer],
   ['PUT', '/sales/customers/:id', 'SALES_CUST', 'edit', sales.updateCustomer],
   ['GET', '/sales/leads', 'SALES_CRM', 'view', sales.getLeads],
@@ -237,6 +238,14 @@ const R = [
   ['POST', '/sales/invoices', 'SALES_INV', 'create', sales.createSalesInvoice],
   ['GET', '/sales/payments', 'SALES_INV', 'view', sales.getCustomerPayments],
   ['POST', '/sales/payments', 'SALES_INV', 'create', sales.createCustomerPayment],
+
+  // ── Logistics ─────────────────────────────────────────────────────────────
+  ['GET', '/logistics/dashboard', 'LOG_IMP', 'view', logistics.getShipmentDashboard],
+  ['GET', '/logistics/shipping-lines', 'LOG_IMP', 'view', logistics.getShippingLines],
+  ['GET', '/logistics/shipments', 'LOG_IMP', 'view', logistics.getShipments],
+  ['GET', '/logistics/shipments/:id', 'LOG_IMP', 'view', logistics.getShipmentById],
+  ['POST', '/logistics/shipments', 'LOG_IMP', 'create', logistics.createShipment],
+  ['PATCH', '/logistics/shipments/:id/status', 'LOG_IMP', 'edit', logistics.updateShipmentStatus],
 
   ['GET', '/master/departments', null, null, common.getDepartments],
   ['GET', '/master/notifications', null, null, common.getNotifications],
@@ -263,11 +272,17 @@ async function employeesOrPeople(ctx) {
   return { success: true, message: 'Success', data: users, pagination: { total: users.length, page: 1, limit: users.length, totalPages: 1 } };
 }
 
-// Quotation and order lines pick products: Sales may read the product list
-// without the rest of Inventory
+// Quotation, order and shipment lines pick products: Sales and Logistics may
+// read the product list without the rest of Inventory
 async function productsList(ctx) {
-  if (!['INV_PROD', 'SALES_QT', 'SALES_SO'].some((m) => canDo(ctx.user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
+  if (!['INV_PROD', 'SALES_QT', 'SALES_SO', 'LOG_IMP'].some((m) => canDo(ctx.user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
   return inventory.getProductsList(ctx);
+}
+
+// Shipments pick a customer (consignee): Logistics may read the customer list
+async function customersList(ctx) {
+  if (!['SALES_CUST', 'LOG_IMP'].some((m) => canDo(ctx.user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
+  return sales.getCustomersList(ctx);
 }
 
 const compiled = R.map(([method, path, mod, action, handler]) => {
