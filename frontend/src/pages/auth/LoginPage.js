@@ -1,16 +1,55 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
+import { getMicrosoftConfig, isInTeams } from '../../api/microsoftAuth';
 import { Eye, EyeOff, Loader2, Building2, Lock, User } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+const MicrosoftLogo = () => (
+  <svg width="18" height="18" viewBox="0 0 21 21" aria-hidden="true">
+    <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+    <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+    <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+    <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+  </svg>
+);
+
 export default function LoginPage() {
-  const { login } = useAuth();
+  const { login, loginWithMicrosoft } = useAuth();
   const navigate = useNavigate();
   const [form, setForm] = useState({ username: '', password: '' });
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errors, setErrors] = useState({});
+  const [msEnabled, setMsEnabled] = useState(false);
+  const [msLoading, setMsLoading] = useState(false);
+  const teamsAutoStarted = useRef(false);
+
+  const handleMicrosoft = async () => {
+    setMsLoading(true);
+    try {
+      const user = await loginWithMicrosoft();
+      toast.success(`Welcome back, ${user.firstName}!`);
+      navigate('/dashboard');
+    } catch (err) {
+      toast.error(err.message || 'Microsoft sign-in failed. Please try again.');
+    } finally {
+      setMsLoading(false);
+    }
+  };
+
+  // Show the Microsoft button only when the server has it turned on.
+  // Inside Teams, sign in straight away so people never see this form.
+  useEffect(() => {
+    getMicrosoftConfig().then((cfg) => {
+      setMsEnabled(!!cfg.enabled);
+      if (cfg.enabled && isInTeams() && !teamsAutoStarted.current) {
+        teamsAutoStarted.current = true;
+        handleMicrosoft();
+      }
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const validate = () => {
     const e = {};
@@ -179,19 +218,42 @@ export default function LoginPage() {
             </button>
           </form>
 
-          {/* Demo credentials hint */}
-          <div style={{
-            marginTop: '20px',
-            padding: '12px 14px',
-            background: 'rgba(34,197,94,0.1)',
-            borderRadius: '10px',
-            border: '1px solid rgba(34,197,94,0.2)',
-            textAlign: 'center',
-          }}>
-            <p style={{ color: 'rgba(255,255,255,0.6)', fontSize: '12px', margin: 0 }}>
-              Default Admin: <strong style={{ color: '#4ade80' }}>admin</strong> / <strong style={{ color: '#4ade80' }}>Admin@1234</strong>
-            </p>
-          </div>
+          {/* Microsoft 365 sign-in (shown only when enabled on the server) */}
+          {msEnabled && (
+            <>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: '20px 0 16px' }}>
+                <div style={{ flex: 1, height: '1px', background: 'rgba(255,255,255,0.15)' }} />
+                <span style={{ color: 'rgba(255,255,255,0.45)', fontSize: '12px', fontWeight: 600 }}>OR</span>
+                <div style={{ flex: 1, height: '1px', background: 'rgba(255,255,255,0.15)' }} />
+              </div>
+              <button
+                type="button"
+                onClick={handleMicrosoft}
+                disabled={msLoading}
+                style={{
+                  width: '100%',
+                  padding: '11px',
+                  background: 'white',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  borderRadius: '10px',
+                  color: '#3c3c3c',
+                  fontSize: '15px',
+                  fontWeight: 600,
+                  cursor: msLoading ? 'not-allowed' : 'pointer',
+                  opacity: msLoading ? 0.7 : 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '10px',
+                  fontFamily: 'inherit',
+                }}
+              >
+                {msLoading
+                  ? <><Loader2 size={18} className="animate-spin" /> Signing in with Microsoft...</>
+                  : <><MicrosoftLogo /> Sign in with Microsoft</>}
+              </button>
+            </>
+          )}
         </div>
 
         <p style={{ textAlign: 'center', color: 'rgba(255,255,255,0.3)', fontSize: '12px', marginTop: '16px' }}>

@@ -81,39 +81,19 @@ it should show `"enabled": true`.
 The backend code is already in this branch (`backend/src/utils/microsoftAuth.js`,
 `POST /api/auth/microsoft`). Merging to `main` deploys it through your existing GitHub Action.
 
-## Step 3 — Add the button to the frontend
+## Step 3 — Frontend (already done in this branch)
 
-1. Install the Microsoft libraries:
-   ```powershell
-   cd frontend
-   npm install @azure/msal-browser @microsoft/teams-js
-   ```
-2. Copy these files into your React app:
+The "Sign in with Microsoft" button is already on the login page
+(`frontend/src/pages/auth/LoginPage.js`, `frontend/src/api/microsoftAuth.js`,
+`frontend/src/contexts/AuthContext.js`). It only appears once step 2 is done.
 
-   | From | To |
-   |---|---|
-   | `microsoft-integration/frontend/src/microsoftAuth.js` | `frontend/src/microsoftAuth.js` |
-   | `microsoft-integration/frontend/src/MicrosoftSignInButton.jsx` | `frontend/src/MicrosoftSignInButton.jsx` |
-   | `microsoft-integration/frontend/public/blank.html` | `frontend/public/blank.html` |
-   | `microsoft-integration/frontend/public/staticwebapp.config.json` | `frontend/public/staticwebapp.config.json` |
-
-3. In `frontend/public/staticwebapp.config.json` replace `YOURCOMPANY` with your SharePoint name.
-   *If the frontend already has a `staticwebapp.config.json`, merge the `globalHeaders` section into it.*
-   This header is what allows SharePoint and Teams to show the ERP; without it they show a blank frame.
-4. On your login page, add the button and send its result to the same code that runs after a
-   normal login:
-   ```jsx
-   import MicrosoftSignInButton from './MicrosoftSignInButton';
-
-   // inside the login form:
-   <MicrosoftSignInButton onSuccess={(data) => handleLoginSuccess(data)} />
-   ```
-   `data` is `{ accessToken, refreshToken, user }` — the same as the `POST /auth/login` response.
-5. Nothing else to configure: `microsoftAuth.js` uses your existing `REACT_APP_API_URL`
-   (`https://…azurewebsites.net/api`) and reads the tenant and client IDs from the backend.
-6. Optional: on logout, call `signOutOfMicrosoftCache()` from `microsoftAuth.js`.
+**One thing to edit:** in `frontend/public/staticwebapp.config.json` replace
+`YOURCOMPANY` with your SharePoint name (from `https://YOURCOMPANY.sharepoint.com`).
+This header is what allows SharePoint and Teams to show the ERP; without it they show a blank frame.
 
 Push to `main` → the frontend GitHub Action deploys it.
+
+(The files in `microsoft-integration/frontend/` are standalone copies for reference.)
 
 ## Step 4 — Make sure every person has an ERP user with the right email
 
