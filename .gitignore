@@ -35,3 +35,6 @@ docker-compose.override.yml
 # Teams package build output
 microsoft-integration/teams-app/build/
 microsoft-integration/teams-app/*.zip
+
+# SharePoint web part build output
+sharepoint-webpart/node_modules/

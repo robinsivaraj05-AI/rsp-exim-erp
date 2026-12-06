@@ -1,0 +1,39 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/spfx-build/package-solution.schema.json",
+  "solution": {
+    "name": "RSP EXIM ERP",
+    "id": "3917319d-7085-4e48-a9d6-c2127d5de024",
+    "version": "1.0.0.0",
+    "includeClientSideAssets": true,
+    "skipFeatureDeployment": true,
+    "developer": {
+      "name": "RSP EXIM",
+      "websiteUrl": "https://rsp-exim-erp-web.azurestaticapps.net",
+      "privacyUrl": "",
+      "termsOfUseUrl": "",
+      "mpnId": "Undefined-1.24.2"
+    },
+    "metadata": {
+      "shortDescription": {
+        "default": "RSP EXIM ERP for SharePoint"
+      },
+      "longDescription": {
+        "default": "Adds the \"RSP EXIM ERP\" web part, which shows the company ERP on SharePoint pages and in Teams."
+      },
+      "screenshotPaths": [],
+      "videoUrl": "",
+      "categories": []
+    },
+    "features": [
+      {
+        "title": "RSP EXIM ERP web part",
+        "description": "Adds the RSP EXIM ERP web part.",
+        "id": "363ab871-6445-4232-b75f-5c4236e73992",
+        "version": "1.0.0.0"
+      }
+    ]
+  },
+  "paths": {
+    "zippedPackage": "solution/rsp-exim-erp-sharepoint.sppkg"
+  }
+}

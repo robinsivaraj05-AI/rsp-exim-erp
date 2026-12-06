@@ -1,0 +1,21 @@
+{
+  "@microsoft/generator-sharepoint": {
+    "whichFolder": "subdir",
+    "solutionName": "rsp-exim-erp-sharepoint",
+    "environment": "spo",
+    "packageManager": "npm",
+    "skipFeatureDeployment": true,
+    "useGulp": false,
+    "componentType": "webpart",
+    "template": "none",
+    "componentName": "RSP EXIM ERP",
+    "plusBeta": false,
+    "isCreatingSolution": true,
+    "nodeVersion": "22.23.5",
+    "sdksVersions": {},
+    "version": "1.24.2",
+    "libraryName": "rsp-exim-erp-sharepoint",
+    "libraryId": "3917319d-7085-4e48-a9d6-c2127d5de024",
+    "solutionShortDescription": "rsp-exim-erp-sharepoint description"
+  }
+}

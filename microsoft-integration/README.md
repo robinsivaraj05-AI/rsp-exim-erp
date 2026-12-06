@@ -104,6 +104,13 @@ to create one"*. Failed and successful Microsoft sign-ins are written to the aud
 
 ## Step 5 — Show the ERP on a SharePoint page
 
+**Recommended:** use the ready-made **RSP EXIM ERP web part** in `sharepoint-webpart/`
+(title bar, Reload and Open full screen buttons, fills the page). Its README explains how to
+upload `rsp-exim-erp-sharepoint.sppkg` and add it to a page. You can still do step 5.1 below as
+a fallback, or use the plain Embed web part instead:
+
+### Alternative: the built-in Embed web part
+
 1. **Allow the ERP address on the site** (once per site): SharePoint site → ⚙ **Settings →
    Site information → View all site settings → HTML Field Security** → add
    `<FRONTEND_DOMAIN>` → **OK**.
