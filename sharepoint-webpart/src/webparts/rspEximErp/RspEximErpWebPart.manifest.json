@@ -19,7 +19,7 @@
     "groupId": "5c03119e-3074-46fd-976b-c60198311f70", // Advanced
     "group": { "default": "RSP EXIM" },
     "title": { "default": "RSP EXIM ERP" },
-    "description": { "default": "RSP EXIM ERP — HR & Payroll, Purchase and Inventory, with data stored in SharePoint lists." },
+    "description": { "default": "RSP EXIM ERP — HR & Payroll, Purchase, Inventory and Finance, with data stored in SharePoint lists." },
     "officeFabricIconFontName": "BusinessCenterLogo",
     "properties": {
       "dataSiteUrl": "",

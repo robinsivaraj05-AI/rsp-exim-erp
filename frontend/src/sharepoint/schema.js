@@ -20,7 +20,11 @@
 //   common  – everyone in an ERP group
 //   hr      – ERP HR Managers + ERP HR Staff
 //   payroll – ERP HR Managers only (salaries, payroll, settlements, costs)
-//   supply  – ERP Purchase + ERP Stores (purchase and inventory)
+//   supply  – ERP Purchase + ERP Stores + ERP Finance (purchase and inventory;
+//             Finance works supplier invoices and payments as Accounts Payable)
+//   ledger  – ERP Finance + ERP HR Managers (chart of accounts and journals;
+//             HR Managers need it so a paid payroll posts its journal entry)
+//   finance – ERP Finance only (bank, vouchers, fixed expenses and assets…)
 // ============================================================
 
 export const LIST_PREFIX = 'ERP ';
@@ -479,6 +483,130 @@ const T = {
     index: ['slip_id'],
     defaults: { line_no: 1, unit_cost: 0 },
   },
+
+  // ── Finance (access: ledger / finance) ───────────────────────────────────
+  // parent_code links an account to its parent by account code, so the
+  // starting chart of accounts needs no list IDs.
+  chart_of_accounts: {
+    title: 'Chart of Accounts', access: 'ledger',
+    cols: {
+      account_code: 't', account_name: 't', account_name_arabic: 't', account_type: 't', account_subtype: 't',
+      parent_account_id: 'num', parent_code: 't', level: 'num', is_header: 'b', is_control_account: 'b', currency_code: 't',
+      opening_balance: 'num', current_balance: 'num', normal_balance: 't', allow_direct_posting: 'b',
+      is_bank_account: 'b', is_cash_account: 'b', is_active: 'b', description: 'n', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['account_code', 'account_type'],
+    defaults: { level: 1, is_header: 0, is_control_account: 0, currency_code: 'AED', opening_balance: 0, current_balance: 0, allow_direct_posting: 1, is_bank_account: 0, is_cash_account: 0, is_active: 1 },
+  },
+  journal_entries: {
+    title: 'Journal Entries', access: 'ledger',
+    cols: {
+      entry_no: 't', entry_date: 'd', fiscal_year: 't', fiscal_period: 'num', entry_type: 't', reference_type: 't', reference_id: 'num',
+      reference_no: 't', description: 'n', currency_code: 't', exchange_rate: 'num', total_debit: 'num', total_credit: 'num', status: 't',
+      posted_at: 'dt', posted_by: 'num', reversed_entry_id: 'num', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['entry_no', 'status', 'entry_date', 'reference_id'],
+    defaults: { entry_type: 'manual', currency_code: 'AED', exchange_rate: 1, total_debit: 0, total_credit: 0, status: 'draft' },
+  },
+  journal_entry_lines: {
+    title: 'Journal Entry Lines', access: 'ledger',
+    cols: {
+      entry_id: 'num', line_no: 'num', account_id: 'num', cost_center_id: 'num', description: 'n', debit_amount: 'num', credit_amount: 'num',
+      currency_code: 't', exchange_rate: 'num', debit_base: 'num', credit_base: 'num',
+    },
+    index: ['entry_id', 'account_id'],
+    defaults: { debit_amount: 0, credit_amount: 0, currency_code: 'AED', exchange_rate: 1, debit_base: 0, credit_base: 0 },
+  },
+  cost_centers: {
+    title: 'Cost Centers', access: 'finance',
+    cols: { cc_code: 't', cc_name: 't', department_id: 'num', parent_cc_id: 'num', is_active: 'b', created_at: 'dt' },
+    index: ['cc_code'],
+    defaults: { is_active: 1 },
+  },
+  bank_accounts: {
+    title: 'Bank Accounts', access: 'finance',
+    cols: {
+      account_code: 't', account_name: 't', bank_name: 't', branch_name: 't', account_number: 't', iban: 't', swift_code: 't',
+      currency_code: 't', coa_account_id: 'num', opening_balance: 'num', current_balance: 'num', last_reconciled_date: 'd',
+      last_reconciled_balance: 'num', is_active: 'b', created_at: 'dt',
+    },
+    index: ['account_code'],
+    defaults: { currency_code: 'AED', opening_balance: 0, current_balance: 0, last_reconciled_balance: 0, is_active: 1 },
+  },
+  bank_transactions: {
+    title: 'Bank Transactions', access: 'finance',
+    cols: {
+      transaction_no: 't', bank_account_id: 'num', transaction_date: 'd', value_date: 'd', transaction_type: 't', description: 'n',
+      reference_no: 't', reference_type: 't', reference_id: 'num', debit_amount: 'num', credit_amount: 'num', running_balance: 'num',
+      is_reconciled: 'b', reconciled_date: 'd', journal_entry_id: 'num', created_by: 'num', created_at: 'dt',
+    },
+    index: ['transaction_no', 'bank_account_id', 'transaction_date'],
+    defaults: { debit_amount: 0, credit_amount: 0, running_balance: 0, is_reconciled: 0 },
+  },
+  payment_vouchers: {
+    title: 'Payment Vouchers', access: 'finance',
+    cols: {
+      voucher_no: 't', voucher_date: 'd', payment_type: 't', paid_to: 't', party_type: 't', party_id: 'num', bank_account_id: 'num',
+      account_id: 'num', amount: 'num', currency_code: 't', exchange_rate: 'num', base_amount: 'num', reference_no: 't', description: 'n',
+      cheque_no: 't', cheque_date: 'd', status: 't', journal_entry_id: 'num', approved_by: 'num', approved_at: 'dt',
+      created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['voucher_no', 'status'],
+    defaults: { party_type: 'supplier', currency_code: 'AED', exchange_rate: 1, status: 'draft' },
+  },
+  receipt_vouchers: {
+    title: 'Receipt Vouchers', access: 'finance',
+    cols: {
+      voucher_no: 't', voucher_date: 'd', receipt_type: 't', received_from: 't', party_type: 't', party_id: 'num', bank_account_id: 'num',
+      account_id: 'num', amount: 'num', currency_code: 't', exchange_rate: 'num', base_amount: 'num', reference_no: 't', description: 'n',
+      cheque_no: 't', cheque_date: 'd', status: 't', journal_entry_id: 'num', approved_by: 'num', approved_at: 'dt',
+      created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['voucher_no', 'status'],
+    defaults: { party_type: 'customer', currency_code: 'AED', exchange_rate: 1, status: 'draft' },
+  },
+  fixed_assets: {
+    title: 'Fixed Assets', access: 'finance',
+    cols: {
+      asset_code: 't', asset_name: 't', asset_category: 't', asset_type: 't', purchase_date: 'd', purchase_cost: 'num', salvage_value: 'num',
+      useful_life_years: 'num', depreciation_method: 't', depreciation_rate: 'num', accumulated_depreciation: 'num', net_book_value: 'num',
+      location: 't', serial_no: 't', coa_asset_account_id: 'num', coa_depreciation_account_id: 'num', coa_accumulated_account_id: 'num',
+      status: 't', disposal_date: 'd', disposal_amount: 'num', notes: 'n', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['asset_code', 'status'],
+    defaults: { asset_type: 'tangible', purchase_cost: 0, salvage_value: 0, depreciation_method: 'straight_line', accumulated_depreciation: 0, net_book_value: 0, status: 'active' },
+  },
+  tax_rates: {
+    title: 'Tax Rates', access: 'finance',
+    cols: { tax_code: 't', tax_name: 't', tax_type: 't', rate: 'num', coa_tax_account_id: 'num', coa_tax_account_code: 't', is_active: 'b', created_at: 'dt' },
+    index: ['tax_code'],
+    defaults: { tax_type: 'vat', is_active: 1 },
+  },
+  fiscal_periods: {
+    title: 'Fiscal Periods', access: 'finance',
+    cols: { fiscal_year: 't', period_no: 'num', period_name: 't', start_date: 'd', end_date: 'd', status: 't', closed_by: 'num', closed_at: 'dt' },
+    index: ['fiscal_year'],
+    defaults: { status: 'open' },
+  },
+  fixed_expenses: {
+    title: 'Fixed Expenses', access: 'finance',
+    cols: {
+      expense_name: 't', category: 't', description: 'n', amount: 'num', currency_code: 't', frequency: 't', due_day: 'num',
+      vendor_name: 't', account_id: 'num', start_date: 'd', end_date: 'd', notes: 'n', is_active: 'b', created_by: 'num',
+      created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['is_active'],
+    defaults: { category: 'General', currency_code: 'AED', frequency: 'monthly', due_day: 1, is_active: 1 },
+  },
+  fixed_expense_payments: {
+    title: 'Fixed Expense Payments', access: 'finance',
+    cols: {
+      expense_id: 'num', period_month: 'num', period_year: 'num', due_date: 'd', amount: 'num', actual_amount: 'num', paid_date: 'd',
+      status: 't', payment_ref: 't', notes: 'n', paid_by: 'num', created_at: 'dt',
+    },
+    index: ['expense_id', 'period_year', 'status'],
+    defaults: { status: 'pending' },
+  },
 };
 
 export const TABLES = T;
@@ -493,7 +621,17 @@ export const GROUPS = {
   staff: 'ERP HR Staff',
   purchase: 'ERP Purchase',
   stores: 'ERP Stores',
+  finance: 'ERP Finance',
 };
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export function fiscalYear(y) {
+  return MONTH_NAMES.map((m, i) => {
+    const last = new Date(Date.UTC(y, i + 1, 0)).getUTCDate();
+    const mm = String(i + 1).padStart(2, '0');
+    return { fiscal_year: String(y), period_no: i + 1, period_name: `${m} ${y}`, start_date: `${y}-${mm}-01`, end_date: `${y}-${mm}-${last}`, status: 'open' };
+  });
+}
 
 // ── Starting data (same as the MySQL seed scripts) ──────────────────────────
 export const SEED = {
@@ -516,6 +654,7 @@ export const SEED = {
     ...[
       ['SUP', 'SUP'], ['PR', 'PR'], ['RFQ', 'RFQ'], ['PO', 'PO'], ['GRN', 'GRN'], ['API', 'API'], ['SPY', 'SPY'],
       ['PROD_CODE', 'PRD'], ['WH', 'WH'], ['MOV', 'MOV'], ['ISS', 'ISS'], ['ADJ', 'ADJ'],
+      ['JOURNAL_ENTRY', 'JV'], ['PAYMENT_VOUCHER', 'PV'], ['RECEIPT_VOUCHER', 'RV'], ['BANK_TXN', 'BT'], ['FIXED_ASSET', 'FA'],
     ].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 5 })),
   ],
 
@@ -534,6 +673,141 @@ export const SEED = {
     ['WH-BOND', 'Bonded Warehouse', 'bonded', 'Jebel Ali'],
     ['WH-TRAN', 'Transit Store', 'transit', 'Dubai'],
   ].map(([warehouse_code, warehouse_name, warehouse_type, city]) => ({ warehouse_code, warehouse_name, warehouse_type, city, country_code: 'UAE' })),
+
+  // Standard chart of accounts for a trading company (004_finance_seed.sql)
+  // [code, name, type, subtype, level, is_header, normal balance, direct posting, parent code]
+  chart_of_accounts: [
+    ['1000', 'Assets', 'asset', null, 1, 1, 'debit', 0, null],
+    ['1100', 'Current Assets', 'asset', 'current', 2, 1, 'debit', 0, '1000'],
+    ['1110', 'Cash & Cash Equivalents', 'asset', 'cash', 3, 1, 'debit', 0, '1100'],
+    ['1111', 'Petty Cash', 'asset', 'cash', 4, 0, 'debit', 1, '1110'],
+    ['1112', 'Cash in Hand', 'asset', 'cash', 4, 0, 'debit', 1, '1110'],
+    ['1120', 'Bank Accounts', 'asset', 'bank', 3, 1, 'debit', 0, '1100'],
+    ['1121', 'Main Bank Account - AED', 'asset', 'bank', 4, 0, 'debit', 1, '1120'],
+    ['1122', 'USD Bank Account', 'asset', 'bank', 4, 0, 'debit', 1, '1120'],
+    ['1123', 'EUR Bank Account', 'asset', 'bank', 4, 0, 'debit', 1, '1120'],
+    ['1130', 'Accounts Receivable', 'asset', 'receivable', 3, 0, 'debit', 1, '1100'],
+    ['1140', 'Advances & Prepayments', 'asset', 'prepaid', 3, 1, 'debit', 0, '1100'],
+    ['1141', 'Advances to Suppliers', 'asset', 'prepaid', 4, 0, 'debit', 1, '1140'],
+    ['1142', 'Prepaid Expenses', 'asset', 'prepaid', 4, 0, 'debit', 1, '1140'],
+    ['1143', 'Employee Advances', 'asset', 'prepaid', 4, 0, 'debit', 1, '1140'],
+    ['1150', 'Inventory Assets', 'asset', 'inventory', 3, 1, 'debit', 0, '1100'],
+    ['1151', 'Raw Materials', 'asset', 'inventory', 4, 0, 'debit', 1, '1150'],
+    ['1152', 'Work in Progress', 'asset', 'inventory', 4, 0, 'debit', 1, '1150'],
+    ['1153', 'Finished Goods', 'asset', 'inventory', 4, 0, 'debit', 1, '1150'],
+    ['1154', 'Trading Goods', 'asset', 'inventory', 4, 0, 'debit', 1, '1150'],
+    ['1160', 'Other Current Assets', 'asset', 'other_current', 3, 1, 'debit', 0, '1100'],
+    ['1161', 'VAT Recoverable', 'asset', 'other_current', 4, 0, 'debit', 1, '1160'],
+    ['1162', 'Customs Deposits', 'asset', 'other_current', 4, 0, 'debit', 1, '1160'],
+    ['1200', 'Non-Current Assets', 'asset', 'non_current', 2, 1, 'debit', 0, '1000'],
+    ['1210', 'Fixed Assets - Cost', 'asset', 'fixed_asset', 3, 1, 'debit', 0, '1200'],
+    ['1211', 'Buildings', 'asset', 'fixed_asset', 4, 0, 'debit', 1, '1210'],
+    ['1212', 'Furniture & Fixtures', 'asset', 'fixed_asset', 4, 0, 'debit', 1, '1210'],
+    ['1213', 'Computers & Equipment', 'asset', 'fixed_asset', 4, 0, 'debit', 1, '1210'],
+    ['1214', 'Motor Vehicles', 'asset', 'fixed_asset', 4, 0, 'debit', 1, '1210'],
+    ['1215', 'Plant & Machinery', 'asset', 'fixed_asset', 4, 0, 'debit', 1, '1210'],
+    ['1220', 'Accumulated Depreciation', 'asset', 'accumulated_dep', 3, 1, 'credit', 0, '1200'],
+    ['1221', 'Acc. Dep - Buildings', 'asset', 'accumulated_dep', 4, 0, 'credit', 1, '1220'],
+    ['1222', 'Acc. Dep - Furniture', 'asset', 'accumulated_dep', 4, 0, 'credit', 1, '1220'],
+    ['1223', 'Acc. Dep - Computers', 'asset', 'accumulated_dep', 4, 0, 'credit', 1, '1220'],
+    ['1224', 'Acc. Dep - Vehicles', 'asset', 'accumulated_dep', 4, 0, 'credit', 1, '1220'],
+    ['1225', 'Acc. Dep - Machinery', 'asset', 'accumulated_dep', 4, 0, 'credit', 1, '1220'],
+    ['2000', 'Liabilities', 'liability', null, 1, 1, 'credit', 0, null],
+    ['2100', 'Current Liabilities', 'liability', 'current', 2, 1, 'credit', 0, '2000'],
+    ['2110', 'Accounts Payable', 'liability', 'payable', 3, 0, 'credit', 1, '2100'],
+    ['2120', 'Short-Term Loans', 'liability', 'loan', 3, 0, 'credit', 1, '2100'],
+    ['2130', 'Accrued Expenses', 'liability', 'accrued', 3, 1, 'credit', 0, '2100'],
+    ['2131', 'Accrued Salaries', 'liability', 'accrued', 4, 0, 'credit', 1, '2130'],
+    ['2132', 'Accrued Leave Pay', 'liability', 'accrued', 4, 0, 'credit', 1, '2130'],
+    ['2133', 'Accrued End of Service', 'liability', 'accrued', 4, 0, 'credit', 1, '2130'],
+    ['2140', 'Tax Payable', 'liability', 'tax', 3, 1, 'credit', 0, '2100'],
+    ['2141', 'VAT Payable', 'liability', 'tax', 4, 0, 'credit', 1, '2140'],
+    ['2142', 'VAT Recoverable Control', 'liability', 'tax', 4, 0, 'debit', 1, '2140'],
+    ['2150', 'Customer Deposits & Advances', 'liability', 'advance', 3, 0, 'credit', 1, '2100'],
+    ['2160', 'Other Current Liabilities', 'liability', 'other_current', 3, 0, 'credit', 1, '2100'],
+    ['2200', 'Non-Current Liabilities', 'liability', 'non_current', 2, 1, 'credit', 0, '2000'],
+    ['2210', 'Long-Term Loans', 'liability', 'loan', 3, 0, 'credit', 1, '2200'],
+    ['2220', 'End of Service Benefits Provision', 'liability', 'provision', 3, 0, 'credit', 1, '2200'],
+    ['3000', 'Equity', 'equity', null, 1, 1, 'credit', 0, null],
+    ['3100', 'Share Capital', 'equity', 'capital', 2, 0, 'credit', 1, '3000'],
+    ['3200', 'Retained Earnings', 'equity', 'retained', 2, 0, 'credit', 1, '3000'],
+    ['3300', 'Current Year Profit/Loss', 'equity', 'current_profit', 2, 0, 'credit', 1, '3000'],
+    ['3400', 'Owner Drawings', 'equity', 'drawings', 2, 0, 'debit', 1, '3000'],
+    ['4000', 'Revenue', 'revenue', null, 1, 1, 'credit', 0, null],
+    ['4100', 'Sales Revenue', 'revenue', 'sales', 2, 1, 'credit', 0, '4000'],
+    ['4110', 'Product Sales - Local', 'revenue', 'sales', 3, 0, 'credit', 1, '4100'],
+    ['4120', 'Product Sales - Export', 'revenue', 'sales', 3, 0, 'credit', 1, '4100'],
+    ['4130', 'Service Revenue', 'revenue', 'sales', 3, 0, 'credit', 1, '4100'],
+    ['4200', 'Other Income', 'revenue', 'other_income', 2, 1, 'credit', 0, '4000'],
+    ['4210', 'Commission Income', 'revenue', 'other_income', 3, 0, 'credit', 1, '4200'],
+    ['4220', 'Interest Income', 'revenue', 'other_income', 3, 0, 'credit', 1, '4200'],
+    ['4230', 'Gain on Foreign Exchange', 'revenue', 'other_income', 3, 0, 'credit', 1, '4200'],
+    ['4240', 'Miscellaneous Income', 'revenue', 'other_income', 3, 0, 'credit', 1, '4200'],
+    ['4900', 'Sales Returns & Allowances', 'revenue', 'contra_sales', 2, 0, 'debit', 1, '4000'],
+    ['5000', 'Cost of Goods Sold', 'expense', 'cogs', 1, 1, 'debit', 0, null],
+    ['5100', 'Cost of Products Sold', 'expense', 'cogs', 2, 0, 'debit', 1, '5000'],
+    ['5200', 'Freight & Logistics Cost', 'expense', 'cogs', 2, 0, 'debit', 1, '5000'],
+    ['5300', 'Customs & Import Duties', 'expense', 'cogs', 2, 0, 'debit', 1, '5000'],
+    ['5400', 'Direct Production Cost', 'expense', 'cogs', 2, 0, 'debit', 1, '5000'],
+    ['5900', 'Purchase Returns', 'expense', 'contra_cogs', 2, 0, 'credit', 1, '5000'],
+    ['6000', 'Operating Expenses', 'expense', 'opex', 1, 1, 'debit', 0, null],
+    ['6100', 'Payroll Expenses', 'expense', 'payroll', 2, 1, 'debit', 0, '6000'],
+    ['6110', 'Basic Salaries', 'expense', 'payroll', 3, 0, 'debit', 1, '6100'],
+    ['6120', 'Housing Allowance', 'expense', 'payroll', 3, 0, 'debit', 1, '6100'],
+    ['6130', 'Transport Allowance', 'expense', 'payroll', 3, 0, 'debit', 1, '6100'],
+    ['6140', 'Other Allowances', 'expense', 'payroll', 3, 0, 'debit', 1, '6100'],
+    ['6150', 'Overtime Pay', 'expense', 'payroll', 3, 0, 'debit', 1, '6100'],
+    ['6160', 'End of Service Provision', 'expense', 'payroll', 3, 0, 'debit', 1, '6100'],
+    ['6200', 'General & Administrative', 'expense', 'g_and_a', 2, 1, 'debit', 0, '6000'],
+    ['6210', 'Office Rent', 'expense', 'g_and_a', 3, 0, 'debit', 1, '6200'],
+    ['6220', 'Utilities (Electricity/Water)', 'expense', 'g_and_a', 3, 0, 'debit', 1, '6200'],
+    ['6230', 'Telephone & Internet', 'expense', 'g_and_a', 3, 0, 'debit', 1, '6200'],
+    ['6240', 'Office Supplies & Stationery', 'expense', 'g_and_a', 3, 0, 'debit', 1, '6200'],
+    ['6250', 'Printing & Photocopying', 'expense', 'g_and_a', 3, 0, 'debit', 1, '6200'],
+    ['6260', 'Postage & Courier', 'expense', 'g_and_a', 3, 0, 'debit', 1, '6200'],
+    ['6270', 'Repairs & Maintenance', 'expense', 'g_and_a', 3, 0, 'debit', 1, '6200'],
+    ['6300', 'Selling & Distribution', 'expense', 'selling', 2, 1, 'debit', 0, '6000'],
+    ['6310', 'Advertising & Marketing', 'expense', 'selling', 3, 0, 'debit', 1, '6300'],
+    ['6320', 'Sales Commissions', 'expense', 'selling', 3, 0, 'debit', 1, '6300'],
+    ['6330', 'Delivery & Distribution', 'expense', 'selling', 3, 0, 'debit', 1, '6300'],
+    ['6340', 'Trade Shows & Events', 'expense', 'selling', 3, 0, 'debit', 1, '6300'],
+    ['6400', 'Financial Expenses', 'expense', 'financial', 2, 1, 'debit', 0, '6000'],
+    ['6410', 'Bank Charges & Fees', 'expense', 'financial', 3, 0, 'debit', 1, '6400'],
+    ['6420', 'Interest on Loans', 'expense', 'financial', 3, 0, 'debit', 1, '6400'],
+    ['6430', 'Foreign Exchange Loss', 'expense', 'financial', 3, 0, 'debit', 1, '6400'],
+    ['6500', 'Depreciation Expense', 'expense', 'depreciation', 2, 1, 'debit', 0, '6000'],
+    ['6510', 'Dep - Buildings', 'expense', 'depreciation', 3, 0, 'debit', 1, '6500'],
+    ['6520', 'Dep - Furniture', 'expense', 'depreciation', 3, 0, 'debit', 1, '6500'],
+    ['6530', 'Dep - Computers', 'expense', 'depreciation', 3, 0, 'debit', 1, '6500'],
+    ['6540', 'Dep - Vehicles', 'expense', 'depreciation', 3, 0, 'debit', 1, '6500'],
+    ['6550', 'Dep - Machinery', 'expense', 'depreciation', 3, 0, 'debit', 1, '6500'],
+    ['6600', 'Other Expenses', 'expense', 'other', 2, 1, 'debit', 0, '6000'],
+    ['6610', 'Professional Fees (Legal/Audit)', 'expense', 'other', 3, 0, 'debit', 1, '6600'],
+    ['6620', 'Insurance Expense', 'expense', 'other', 3, 0, 'debit', 1, '6600'],
+    ['6630', 'Government Fees & Licenses', 'expense', 'other', 3, 0, 'debit', 1, '6600'],
+    ['6640', 'Travel & Accommodation', 'expense', 'other', 3, 0, 'debit', 1, '6600'],
+    ['6650', 'Entertainment & Hospitality', 'expense', 'other', 3, 0, 'debit', 1, '6600'],
+    ['6660', 'Miscellaneous Expenses', 'expense', 'other', 3, 0, 'debit', 1, '6600'],
+  ].map(([account_code, account_name, account_type, account_subtype, level, is_header, normal_balance, allow_direct_posting, parent_code]) => ({
+    account_code, account_name, account_type, account_subtype, level, is_header, normal_balance, allow_direct_posting, parent_code,
+    is_bank_account: ['1121', '1122', '1123'].includes(account_code) ? 1 : 0,
+    is_cash_account: ['1111', '1112'].includes(account_code) ? 1 : 0,
+  })),
+
+  tax_rates: [
+    { tax_code: 'VAT5', tax_name: 'UAE VAT 5%', tax_type: 'vat', rate: 5, coa_tax_account_code: '2141' },
+    { tax_code: 'EXEMPT', tax_name: 'VAT Exempt', tax_type: 'vat', rate: 0 },
+    { tax_code: 'ZERO', tax_name: 'Zero Rated', tax_type: 'vat', rate: 0 },
+  ],
+
+  // One cost center per starting department (matched on the code)
+  cost_centers: [
+    ['MGMT', 'Management'], ['FIN', 'Finance & Accounts'], ['HR', 'Human Resources'], ['SALES', 'Sales & Marketing'],
+    ['PURCH', 'Purchasing'], ['LOG', 'Logistics'], ['WH', 'Warehouse'], ['PROD', 'Production'], ['IT', 'Information Technology'],
+  ].map(([cc_code, cc_name]) => ({ cc_code, cc_name })),
+
+  // The twelve months of the year the ERP is set up in
+  fiscal_periods: fiscalYear(new Date().getFullYear()),
 
   // attendance_code: which attendance code an approved leave writes
   leave_types: [

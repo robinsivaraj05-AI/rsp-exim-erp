@@ -22,6 +22,12 @@ import ProductsPage from '../pages/inventory/ProductsPage';
 import StockPage from '../pages/inventory/StockPage';
 import StockBalancesPage from '../pages/inventory/StockBalancesPage';
 import WarehousesPage from '../pages/inventory/WarehousesPage';
+import ChartOfAccountsPage from '../pages/finance/ChartOfAccountsPage';
+import JournalEntriesPage from '../pages/finance/JournalEntriesPage';
+import CashBankPage from '../pages/finance/CashBankPage';
+import FinancialReportsPage from '../pages/finance/FinancialReportsPage';
+import FixedExpensesPage from '../pages/finance/FixedExpensesPage';
+import AppLayout from '../components/layout/AppLayout';
 import { startRuntime, refreshSetup, getRuntime } from './runtime';
 import { provision } from './provision';
 import { GROUPS } from './schema';
@@ -51,7 +57,7 @@ export function SetupScreen({ onDone, again = false }) {
     return (
       <Message title="The ERP is not set up on this site yet">
         A site owner needs to open this page once and click <b>Set up ERP lists</b>. After that, people in the
-        ERP groups (<b>{GROUPS.managers}</b>, <b>{GROUPS.staff}</b>, <b>{GROUPS.purchase}</b>, <b>{GROUPS.stores}</b>) can use the ERP here.
+        ERP groups (<b>{GROUPS.managers}</b>, <b>{GROUPS.staff}</b>, <b>{GROUPS.purchase}</b>, <b>{GROUPS.stores}</b>, <b>{GROUPS.finance}</b>) can use the ERP here.
       </Message>
     );
   }
@@ -72,7 +78,7 @@ export function SetupScreen({ onDone, again = false }) {
       <ul style={{ margin: '0 0 12px 18px', padding: 0 }}>
         <li>the ERP lists (employees, attendance, leave, payroll, …) and the <b>ERP Files</b> library</li>
         <li>SharePoint groups: <b>{GROUPS.managers}</b> (HR including payroll), <b>{GROUPS.staff}</b> (HR without payroll),
-          {' '}<b>{GROUPS.purchase}</b> (purchasing) and <b>{GROUPS.stores}</b> (stock and warehouses)</li>
+          {' '}<b>{GROUPS.purchase}</b> (purchasing), <b>{GROUPS.stores}</b> (stock and warehouses) and <b>{GROUPS.finance}</b> (accounts)</li>
         <li>list permissions so each group only opens its own ERP data, and the site owners can open everything</li>
       </ul>
       <p style={{ margin: '0 0 16px' }}>It takes a few minutes and is safe to run again; existing data is kept.</p>
@@ -102,12 +108,16 @@ function NoAccess({ user }) {
         <li><b>{GROUPS.staff}</b>: HR without payroll</li>
         <li><b>{GROUPS.purchase}</b>: suppliers, purchase requests and orders, supplier invoices</li>
         <li><b>{GROUPS.stores}</b>: products, stock, warehouses, goods receipts</li>
+        <li><b>{GROUPS.finance}</b>: accounts, journals, cash &amp; bank, fixed expenses, reports, supplier invoices</li>
       </ul>
     </Message>
   );
 }
 
 // [path, page, module the user needs]
+// The Fixed Expenses page has no menu of its own; give it the ERP layout here
+const FixedExpensesWithMenu = () => <AppLayout title="Fixed Expenses"><FixedExpensesPage /></AppLayout>;
+
 const erpRoutes = [
   ['/hr/employees', EmployeesPage, 'HR_EMP'], ['/hr/employees/:id', EmployeeProfilePage, 'HR_EMP'],
   ['/hr/attendance', AttendancePage, 'HR_ATT'], ['/hr/leave', LeavePage, 'HR_LEAVE'], ['/hr/payroll', PayrollPage, 'HR_PAY'],
@@ -119,6 +129,9 @@ const erpRoutes = [
   ['/inventory/products', ProductsPage, 'INV_PROD'], ['/inventory/stock', StockPage, 'INV_STK'],
   ['/inventory/movements', StockPage, 'INV_STK'], ['/inventory/stock-balances', StockBalancesPage, 'INV_STK'],
   ['/inventory/warehouses', WarehousesPage, 'INV_WHSE'],
+  ['/finance/cash-bank', CashBankPage, 'FIN_CASH'], ['/finance/journal', JournalEntriesPage, 'FIN_JV'],
+  ['/finance/payable', APInvoicesPage, 'FIN_AP'], ['/finance/fixed-expenses', FixedExpensesWithMenu, 'FIN_FXE'],
+  ['/finance/accounts', ChartOfAccountsPage, 'FIN_COA'], ['/finance/reports', FinancialReportsPage, 'FIN_RPT'],
 ];
 
 function ErpRoutes({ user }) {

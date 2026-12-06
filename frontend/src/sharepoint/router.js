@@ -1,6 +1,6 @@
 // Maps the ERP's API paths to the in-browser handlers.
 // The table mirrors backend/src/routes/hrRoutes.js, orgChartRoutes.js,
-// purchaseRoutes.js, inventoryRoutes.js and the master/search/auth routes the
+// purchaseRoutes.js, inventoryRoutes.js, financeRoutes.js and the master/search/auth routes the
 // pages use, including the authorize(module, action) checks. Purchase and
 // inventory use the module codes of the menu (PUR_PO, PUR_GRN, INV_STK, …).
 import hr from './handlers/hr';
@@ -10,6 +10,8 @@ import org from './handlers/orgChart';
 import common from './handlers/common';
 import purchase from './handlers/purchase';
 import inventory from './handlers/inventory';
+import finance from './handlers/finance';
+import fxe from './handlers/fixedExpenses';
 import { HttpError } from './core';
 
 const R = [
@@ -177,6 +179,41 @@ const R = [
   ['POST', '/inventory/issue-slips/:id/return', 'INV_STK', 'edit', inventory.returnIssueSlip],
   ['PATCH', '/inventory/issue-slips/:id', 'INV_STK', 'edit', inventory.updateIssueSlip],
   ['DELETE', '/inventory/issue-slips/:id', 'INV_STK', 'delete', inventory.deleteIssueSlip],
+
+  ['GET', '/finance/accounts', 'FIN_COA', 'view', finance.getAccounts],
+  ['GET', '/finance/accounts/tree', 'FIN_COA', 'view', finance.getAccountTree],
+  ['POST', '/finance/accounts', 'FIN_COA', 'create', finance.createAccount],
+  ['PUT', '/finance/accounts/:id', 'FIN_COA', 'edit', finance.updateAccount],
+  ['GET', '/finance/accounts/:id/ledger', 'FIN_COA', 'view', finance.getAccountLedger],
+  ['GET', '/finance/journal', 'FIN_JV', 'view', finance.getJournalEntries],
+  ['GET', '/finance/journal/:id', 'FIN_JV', 'view', finance.getJournalEntryById],
+  ['POST', '/finance/journal', 'FIN_JV', 'create', finance.createJournalEntry],
+  ['POST', '/finance/journal/:id/post', 'FIN_JV', 'approve', finance.postJournalEntry],
+  ['POST', '/finance/journal/:id/reverse', 'FIN_JV', 'approve', finance.reverseJournalEntry],
+  ['GET', '/finance/bank-accounts', 'FIN_CASH', 'view', finance.getBankAccounts],
+  ['POST', '/finance/bank-accounts', 'FIN_CASH', 'create', finance.createBankAccount],
+  ['GET', '/finance/bank-transactions', 'FIN_CASH', 'view', finance.getBankTransactions],
+  ['GET', '/finance/vouchers', 'FIN_CASH', 'view', finance.getVouchers],
+  ['POST', '/finance/vouchers', 'FIN_CASH', 'create', finance.createVoucher],
+  ['POST', '/finance/vouchers/:type/:id/approve', 'FIN_CASH', 'approve', finance.approveVoucher],
+  ['GET', '/finance/reports/profit-loss', 'FIN_RPT', 'view', finance.getProfitAndLoss],
+  ['GET', '/finance/reports/balance-sheet', 'FIN_RPT', 'view', finance.getBalanceSheet],
+  ['GET', '/finance/reports/trial-balance', 'FIN_RPT', 'view', finance.getTrialBalance],
+  ['GET', '/finance/reports/cash-flow', 'FIN_RPT', 'view', finance.getCashFlow],
+  ['GET', '/finance/cost-centers', 'FINANCE', 'view', finance.getCostCenters],
+  ['GET', '/finance/tax-rates', 'FINANCE', 'view', finance.getTaxRates],
+  ['GET', '/finance/fiscal-periods', 'FINANCE', 'view', finance.getFiscalPeriods],
+  ['GET', '/finance/fixed-assets', 'FINANCE', 'view', finance.getFixedAssets],
+  ['POST', '/finance/fixed-assets', 'FINANCE', 'create', finance.createFixedAsset],
+  ['GET', '/finance/fixed-expenses/summary', 'FIN_FXE', 'view', fxe.getSummary],
+  ['GET', '/finance/fixed-expenses/monthly/:year/:month', 'FIN_FXE', 'view', fxe.getMonthlyView],
+  ['GET', '/finance/fixed-expenses', 'FIN_FXE', 'view', fxe.getFixedExpenses],
+  ['POST', '/finance/fixed-expenses', 'FIN_FXE', 'create', fxe.createFixedExpense],
+  ['GET', '/finance/fixed-expenses/:id', 'FIN_FXE', 'view', fxe.getFixedExpenseById],
+  ['PUT', '/finance/fixed-expenses/:id', 'FIN_FXE', 'edit', fxe.updateFixedExpense],
+  ['DELETE', '/finance/fixed-expenses/:id', 'FIN_FXE', 'delete', fxe.deleteFixedExpense],
+  ['GET', '/finance/fixed-expenses/:id/payments', 'FIN_FXE', 'view', fxe.getPayments],
+  ['POST', '/finance/fixed-expenses/:id/mark-paid', 'FIN_FXE', 'edit', fxe.markPaid],
 
   ['GET', '/master/departments', null, null, common.getDepartments],
   ['GET', '/master/notifications', null, null, common.getNotifications],

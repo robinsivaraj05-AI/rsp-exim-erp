@@ -5,6 +5,7 @@ import {
   ok, created, fail, paginate, like, num, round2, sum, byId, parallel,
   nowIso, today, currentYear, dateRange, dayOfWeek, monthsBetween, daysBetween, toDate,
 } from '../core';
+import { postPayrollJournal } from './ledger';
 
 const STANDARD_WORK_HOURS = 9;
 
@@ -462,16 +463,18 @@ async function approvePayroll({ db, params, user }) {
 
 // In SharePoint mode there is no Finance module yet, so paying a payroll
 // marks it paid without posting a journal entry.
-async function payPayroll({ db, params }) {
+async function payPayroll({ db, params, user }) {
   const period = await db.get('payroll_periods', params.id);
   if (!period) fail(404, 'Payroll period not found');
   if (period.status !== 'approved') fail(400, 'Only approved payroll can be processed for payment');
   const entries = await db.all('payroll_entries', { period_id: period.id });
   if (!entries.length) fail(400, 'No payroll entries found for this period');
   const gross = sum(entries, 'gross_salary'), net = sum(entries, 'net_salary');
+  // Post the salary expense to Finance first, as the server version did
+  const je = await postPayrollJournal(db, user, period, entries);
   await db.update('payroll_periods', period.id, { status: 'paid', total_net: round2(net) });
-  return ok({ journal_entry_no: null, journal_entry_id: null, total_gross: round2(gross), total_net: round2(net), employee_count: entries.length },
-    'Payroll marked as paid. (Finance posting is not part of the SharePoint version yet.)');
+  return ok({ journal_entry_no: je.entry_no, journal_entry_id: je.id, total_gross: round2(gross), total_net: round2(net), employee_count: entries.length },
+    `Payroll paid. Journal entry ${je.entry_no} posted to Finance.`);
 }
 
 async function getPayrollEntryDetail({ db, params }) {

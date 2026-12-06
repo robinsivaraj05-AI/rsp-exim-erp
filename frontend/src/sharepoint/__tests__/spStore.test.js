@@ -32,8 +32,14 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   expect([...mock.lists.get('ERP Employees').roles].sort()).toEqual([3, managers, staff].sort());
   // Purchase and inventory lists: owners + Purchase + Stores; shared lists: every ERP group
   const purchase = mock.groups.get('ERP Purchase'), stores = mock.groups.get('ERP Stores');
-  expect([...mock.lists.get('ERP Purchase Orders').roles].sort()).toEqual([3, purchase, stores].sort());
-  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores].sort());
+  const finance = mock.groups.get('ERP Finance');
+  expect([...mock.lists.get('ERP Purchase Orders').roles].sort()).toEqual([3, purchase, stores, finance].sort());
+  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance].sort());
+  // Ledger: Finance + HR Managers (payroll posts journals); the rest of Finance: Finance only
+  expect([...mock.lists.get('ERP Journal Entries').roles].sort()).toEqual([3, finance, managers].sort());
+  expect([...mock.lists.get('ERP Bank Accounts').roles].sort()).toEqual([3, finance].sort());
+  expect(mock.lists.get('ERP Chart of Accounts').items).toHaveLength(111);
+  expect(mock.lists.get('ERP Fiscal Periods').items).toHaveLength(12);
   expect(mock.lists.get('ERP Warehouses').items).toHaveLength(3);
   expect(mock.lists.get('ERP Product Categories').items).toHaveLength(6);
   expect(mock.lists.get('ERP Attendance Codes').items).toHaveLength(14);
@@ -120,4 +126,22 @@ test('the purchase and inventory handlers run on SharePoint lists', async () => 
   expect((await call('GET', `/purchase/orders/${po.id}`)).body.data.status).toBe('received');
   const wh = (await call('GET', '/inventory/warehouses')).body.data.find((w) => w.warehouse_code === 'WH-MAIN');
   expect(wh.product_count).toBe(1);
+});
+
+test('the finance handlers run on SharePoint lists', async () => {
+  await provision(sp, store);
+  user = await loadSharePointUser(sp);
+  const call = (method, path, opts = {}) => dispatch({ method, path, user, db, ...opts });
+  const acc = async (code) => (await db.one('chart_of_accounts', { account_code: code })).id;
+  const lines = [{ account_id: await acc('1121'), debit_amount: 500 }, { account_id: await acc('4130'), credit_amount: 500 }];
+  const je = await call('POST', '/finance/journal', { body: { entry_date: '2026-12-01', description: 'Service income', lines } });
+  expect(je.status).toBe(201);
+  expect((await call('POST', `/finance/journal/${je.body.data.id}/post`)).status).toBe(200);
+  const tb = (await call('GET', '/finance/reports/trial-balance', { query: { as_of_date: '2026-12-31' } })).body.data;
+  expect(tb.totals).toEqual({ debit: 500, credit: 500, is_balanced: true });
+  const ledger = (await call('GET', `/finance/accounts/${await acc('4130')}/ledger`)).body.data;
+  expect(ledger.lines.map((l) => [l.entry_no, l.running_balance])).toEqual([['JV-00001', 500]]);
+  expect((await db.one('chart_of_accounts', { account_code: '1121' })).current_balance).toBe(500);
+  // The ledger asks SharePoint for the posted entries, not the whole list
+  expect(mock.log.some((l) => l.includes('ERP Journal Entries') && l.includes('$filter') && l.includes('status'))).toBe(true);
 });

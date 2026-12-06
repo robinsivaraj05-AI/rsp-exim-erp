@@ -1,12 +1,15 @@
 // One-time setup of the ERP in a SharePoint site (safe to run again):
 //   • one list per table, with typed and indexed columns
 //   • the "ERP Files" document library for uploads
-//   • the groups "ERP HR Managers", "ERP HR Staff", "ERP Purchase" and "ERP Stores"
+//   • the groups "ERP HR Managers", "ERP HR Staff", "ERP Purchase", "ERP Stores"
+//     and "ERP Finance"
 //   • list permissions: HR lists for the HR groups, payroll lists only for HR
-//     Managers, purchase and inventory lists for Purchase and Stores (site
-//     owners keep access to everything)
+//     Managers, purchase and inventory lists for Purchase, Stores and Finance,
+//     the ledger for Finance and HR Managers, the rest of Finance for Finance
+//     only (site owners keep access to everything)
 //   • starting data: departments, leave types, attendance codes, payroll
-//     settings, document numbers, product categories, warehouses
+//     settings, document numbers, product categories, warehouses, chart of
+//     accounts, tax rates, cost centers, fiscal periods
 import { TABLES, SEED, listTitle, fieldName, FILES_LIBRARY, GROUPS } from './schema';
 import { encodeTitle, odataString } from './store/spClient';
 
@@ -111,13 +114,16 @@ export async function provision(sp, store, onProgress = () => {}) {
   const staff = await ensureGroup(sp, GROUPS.staff, 'RSP EXIM ERP: employees, org chart, attendance and leave (no payroll).');
   const purchase = await ensureGroup(sp, GROUPS.purchase, 'RSP EXIM ERP: suppliers, RFQs, purchase requests and orders, supplier invoices and payments.');
   const stores = await ensureGroup(sp, GROUPS.stores, 'RSP EXIM ERP: products, warehouses, stock, goods receipts and issue slips.');
+  const finance = await ensureGroup(sp, GROUPS.finance, 'RSP EXIM ERP: chart of accounts, journals, cash & bank, fixed expenses, financial reports and supplier invoices.');
   report('Checked ERP groups');
   const contribute = (await sp.request(`/_api/web/roledefinitions/getbytype(${ROLE_CONTRIBUTE})?$select=Id`)).Id;
   const groupsFor = {
-    common: [managers, staff, purchase, stores],
+    common: [managers, staff, purchase, stores, finance],
     hr: [managers, staff],
     payroll: [managers],
-    supply: [purchase, stores],
+    supply: [purchase, stores, finance],
+    ledger: [finance, managers],
+    finance: [finance],
   };
   for (const table of tables) {
     const groups = groupsFor[TABLES[table].access] || [managers];
@@ -136,6 +142,6 @@ export async function provision(sp, store, onProgress = () => {}) {
     for (const r of rows) if (!key || !have.has(r[key])) await store.insert(table, r);
   }
   report('Added starting data');
-  return { managersGroupId: managers, staffGroupId: staff, purchaseGroupId: purchase, storesGroupId: stores };
+  return { managersGroupId: managers, staffGroupId: staff, purchaseGroupId: purchase, storesGroupId: stores, financeGroupId: finance };
 }
 

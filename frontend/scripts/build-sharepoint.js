@@ -132,6 +132,7 @@ async function main() {
     staff: { id: 2, name: 'Sam Staff', email: 'staff@example.com', isOwner: false, groups: ['ERP HR Staff'] },
     purchase: { id: 4, name: 'Priya Purchase', email: 'purchase@example.com', isOwner: false, groups: ['ERP Purchase'] },
     stores: { id: 5, name: 'Sanjay Stores', email: 'stores@example.com', isOwner: false, groups: ['ERP Stores'] },
+    finance: { id: 6, name: 'Fiona Finance', email: 'finance@example.com', isOwner: false, groups: ['ERP Finance'] },
     none:  { id: 3, name: 'Guest User', email: 'guest@example.com', isOwner: false, groups: [] }
   };
   erp.mount(document.getElementById('webpart'), { preview: true, previewUser: users[who] || users.owner, seedDemo: erp.seedDemoData, height: 'fill' });

@@ -8,6 +8,9 @@
 //                       payments; products; stock and warehouses read-only
 //   ERP Stores        → products, warehouses, stock, issue slips, goods
 //                       receipts; the rest of Purchase read-only
+//   ERP Finance       → everything in Finance; supplier invoices and payments
+//                       (Accounts Payable); orders, receipts, suppliers and
+//                       products read-only
 import { GROUPS } from './schema';
 import { nowIso } from './core';
 
@@ -17,6 +20,8 @@ const VIEW = { view: true, create: false, edit: false, delete: false, approve: f
 const HR_MODULES = ['HR', 'HR_EMP', 'HR_ORG', 'HR_ATT', 'HR_LEAVE', 'HR_PAY'];
 const PURCHASE_MODULES = ['PURCHASE', 'SUPPLIER', 'PUR_REQ', 'PUR_PO', 'PUR_GRN', 'PUR_INV'];
 const INVENTORY_MODULES = ['INVENTORY', 'INV_PROD', 'INV_STK', 'INV_WHSE'];
+// FIN_AR (sales invoices) waits for the Sales module
+const FINANCE_MODULES = ['FINANCE', 'FIN_CASH', 'FIN_JV', 'FIN_AP', 'FIN_FXE', 'FIN_COA', 'FIN_RPT'];
 
 // Give the higher of two permission sets (someone in two groups gets both)
 function grant(perms, modules, level) {
@@ -30,7 +35,7 @@ export function permissionsFor({ isOwner, groups }) {
   const perms = {};
   const inGroup = (g) => groups.includes(g);
   if (isOwner) {
-    grant(perms, [...HR_MODULES, ...PURCHASE_MODULES, ...INVENTORY_MODULES], ALL);
+    grant(perms, [...HR_MODULES, ...PURCHASE_MODULES, ...INVENTORY_MODULES, ...FINANCE_MODULES], ALL);
     return perms;
   }
   if (inGroup(GROUPS.managers)) grant(perms, HR_MODULES, ALL);
@@ -45,14 +50,19 @@ export function permissionsFor({ isOwner, groups }) {
     grant(perms, ['PUR_GRN'], WORK);
     grant(perms, ['PURCHASE', 'SUPPLIER', 'PUR_REQ', 'PUR_PO', 'PUR_INV'], VIEW);
   }
+  if (inGroup(GROUPS.finance)) {
+    grant(perms, FINANCE_MODULES, ALL);
+    grant(perms, ['PUR_INV'], WORK);
+    grant(perms, ['PURCHASE', 'SUPPLIER', 'PUR_PO', 'PUR_GRN', 'INVENTORY', 'INV_PROD'], VIEW);
+  }
   return perms;
 }
 
 export function roleOf({ isOwner, groups }) {
   if (isOwner) return { roleCode: 'SP_OWNER', roleName: 'Site owner' };
-  const mine = [GROUPS.managers, GROUPS.staff, GROUPS.purchase, GROUPS.stores].filter((g) => groups.includes(g));
+  const mine = [GROUPS.managers, GROUPS.staff, GROUPS.purchase, GROUPS.stores, GROUPS.finance].filter((g) => groups.includes(g));
   if (!mine.length) return { roleCode: 'NONE', roleName: 'No ERP access' };
-  const code = { [GROUPS.managers]: 'HR_MANAGER', [GROUPS.staff]: 'HR_STAFF', [GROUPS.purchase]: 'PURCHASE', [GROUPS.stores]: 'STORES' };
+  const code = { [GROUPS.managers]: 'HR_MANAGER', [GROUPS.staff]: 'HR_STAFF', [GROUPS.purchase]: 'PURCHASE', [GROUPS.stores]: 'STORES', [GROUPS.finance]: 'FINANCE' };
   return { roleCode: code[mine[0]], roleName: mine.join(', ') };
 }
 

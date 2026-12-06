@@ -3,7 +3,7 @@
   "solution": {
     "name": "RSP EXIM ERP",
     "id": "3917319d-7085-4e48-a9d6-c2127d5de024",
-    "version": "2.1.0.0",
+    "version": "2.2.0.0",
     "includeClientSideAssets": true,
     "skipFeatureDeployment": true,
     "developer": {
@@ -18,7 +18,7 @@
         "default": "RSP EXIM ERP for SharePoint"
       },
       "longDescription": {
-        "default": "Adds the \"RSP EXIM ERP\" web part: HR & Payroll, Purchase (suppliers, RFQs, requests, orders, goods receipts, supplier invoices and payments) and Inventory (products, warehouses, stock, issue slips) running inside SharePoint, with data in SharePoint lists and access managed by SharePoint groups."
+        "default": "Adds the \"RSP EXIM ERP\" web part: HR & Payroll, Purchase (suppliers, RFQs, requests, orders, goods receipts, supplier invoices and payments) Inventory (products, warehouses, stock, issue slips) and Finance (chart of accounts, journals, cash & bank, fixed expenses, financial reports) running inside SharePoint, with data in SharePoint lists and access managed by SharePoint groups."
       },
       "screenshotPaths": [],
       "videoUrl": "",
@@ -29,7 +29,7 @@
         "title": "RSP EXIM ERP web part",
         "description": "Adds the RSP EXIM ERP web part.",
         "id": "363ab871-6445-4232-b75f-5c4236e73992",
-        "version": "2.1.0.0"
+        "version": "2.2.0.0"
       }
     ]
   },

@@ -1,6 +1,8 @@
 // Sample data for the local preview (never written to SharePoint).
 import purchase from './handlers/purchase';
 import inventory from './handlers/inventory';
+import finance from './handlers/finance';
+import fxe from './handlers/fixedExpenses';
 
 export async function seedDemoData(db) {
   const people = [
@@ -31,6 +33,7 @@ export async function seedDemoData(db) {
   await db.insert('leave_requests', { request_number: 'LVE-00001', employee_id: ids[2], leave_type_id: 1, start_date: '2026-12-21', end_date: '2026-12-31', days_requested: 11, reason: 'Year-end holiday', status: 'pending', created_at: new Date().toISOString() });
 
   await seedPurchaseDemo(db);
+  await seedFinanceDemo(db);
 }
 
 // Suppliers, products, an approved and received order, and an issue slip,
@@ -72,4 +75,53 @@ export async function seedPurchaseDemo(db) {
   });
   const wh = (await db.all('warehouses')).sort((a, b) => a.id - b.id)[0];
   await call(inventory.createIssueSlip, { issued_to: 'Aisha Khan', department: 'Installation', project_ref: 'PRJ-BARSHA', warehouse_id: wh.id, lines: [{ product_id: prods[2].id, quantity: 6 }] });
+}
+
+// A bank account, capital, vouchers, a draft journal and fixed expenses
+export async function seedFinanceDemo(db) {
+  const user = { id: 1, username: 'owner@example.com' };
+  const call = (fn, body = {}, params = {}) => fn({ db, body, params, query: {}, user });
+  const acc = new Map((await db.all('chart_of_accounts')).map((a) => [a.account_code, a.id]));
+  const bank = (await call(finance.createBankAccount, {
+    account_code: 'BNK-ENBD', account_name: 'Emirates NBD Current', bank_name: 'Emirates NBD', account_number: '1012345678901',
+    iban: 'AE070331234567890123456', currency_code: 'AED', coa_account_id: acc.get('1121'),
+  })).data;
+  const capital = (await call(finance.createJournalEntry, {
+    entry_date: '2026-11-01', description: 'Share capital paid in', entry_type: 'opening', lines: [
+      { account_id: acc.get('1121'), debit_amount: 250000, credit_amount: 0 }, { account_id: acc.get('3100'), debit_amount: 0, credit_amount: 250000 },
+    ],
+  })).data;
+  await call(finance.postJournalEntry, {}, { id: capital.id });
+  const rent = (await call(finance.createVoucher, {
+    type: 'payment', voucher_date: '2026-12-01', payment_type: 'bank_transfer', paid_to: 'Al Futtaim Properties', party_type: 'other',
+    bank_account_id: bank.id, account_id: acc.get('6210'), amount: 18000, description: 'Office rent Q4',
+  })).data;
+  await call(finance.approveVoucher, {}, { type: 'payment', id: rent.id });
+  const receipt = (await call(finance.createVoucher, {
+    type: 'receipt', voucher_date: '2026-12-03', payment_type: 'cheque', received_from: 'Al Barsha Towers LLC', party_type: 'customer',
+    bank_account_id: bank.id, account_id: acc.get('4130'), amount: 42500, cheque_no: '004417', description: 'Annual maintenance contract',
+  })).data;
+  await call(finance.approveVoucher, {}, { type: 'receipt', id: receipt.id });
+  await call(finance.createVoucher, {
+    type: 'payment', voucher_date: '2026-12-05', payment_type: 'cash', paid_to: 'Etisalat', party_type: 'other',
+    account_id: acc.get('6230'), amount: 1250, description: 'Internet and phones, December',
+  });
+  await call(finance.createJournalEntry, {
+    entry_date: '2026-12-05', description: 'Accrued audit fee', lines: [
+      { account_id: acc.get('6610'), debit_amount: 7500, credit_amount: 0 }, { account_id: acc.get('2160'), debit_amount: 0, credit_amount: 7500 },
+    ],
+  });
+  const lease = (await call(fxe.createFixedExpense, {
+    expense_name: 'Warehouse lease - Al Quoz', category: 'Rent & Lease', amount: 9500, frequency: 'monthly', due_day: 5,
+    vendor_name: 'Al Quoz Real Estate', account_id: acc.get('6210'), start_date: '2026-09-01',
+  })).data;
+  await call(fxe.markPaid, { period_month: 11, period_year: 2026, paid_date: '2026-11-05', payment_ref: 'TRF-88213' }, { id: lease.id });
+  await call(fxe.createFixedExpense, {
+    expense_name: 'Fleet insurance', category: 'Insurance', amount: 24000, frequency: 'yearly', due_day: 15,
+    vendor_name: 'Oman Insurance', account_id: acc.get('6620'), start_date: '2026-03-15',
+  });
+  await call(fxe.createFixedExpense, {
+    expense_name: 'Microsoft 365 licences', category: 'Subscriptions', amount: 1100, frequency: 'monthly', due_day: 1,
+    vendor_name: 'Microsoft', account_id: acc.get('6230'), start_date: '2026-01-01',
+  });
 }

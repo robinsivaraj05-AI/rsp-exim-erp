@@ -8,6 +8,7 @@ import { calcEmployee, calcGratuity } from '../handlers/hr';
 
 const manager = buildUser({ id: 7, name: 'Hana Manager', email: 'hana@example.com', isOwner: false, groups: ['ERP HR Managers'] });
 const staff = buildUser({ id: 8, name: 'Sam Staff', email: 'sam@example.com', isOwner: false, groups: ['ERP HR Staff'] });
+const fin = buildUser({ id: 9, name: 'Fiona Finance', email: 'fiona@example.com', isOwner: false, groups: ['ERP Finance'] });
 
 let db;
 const call = (method, path, { body, query, user = manager } = {}) => dispatch({ method, path, body, query, user, db });
@@ -91,7 +92,12 @@ test('payroll: period totals, overlap check, earnings, approval and payment', as
   expect((await call('PATCH', `/hr/payroll/${p.body.data.id}/pay`)).status).toBe(400);
   await call('PATCH', `/hr/payroll/${p.body.data.id}/approve`);
   const paid = await call('PATCH', `/hr/payroll/${p.body.data.id}/pay`);
-  expect(paid.body.data).toMatchObject({ total_net: 4916.67, employee_count: 1 });
+  expect(paid.body.data).toMatchObject({ total_net: 4916.67, employee_count: 1, journal_entry_no: 'JV-00001' });
+  // The payroll journal is posted and balances, bonus included in other allowances
+  const je = (await call('GET', `/finance/journal/${paid.body.data.journal_entry_id}`, { user: owner })).body.data;
+  expect(je).toMatchObject({ status: 'posted', entry_type: 'payroll', total_debit: 5250, total_credit: 5250 });
+  expect(je.lines.find((l) => l.account_code === '2131').credit_amount).toBe(5250);
+  expect((await db.one('chart_of_accounts', { account_code: '2131' })).current_balance).toBe(5250);
   expect((await call('DELETE', `/hr/payroll/${p.body.data.id}`)).status).toBe(400);
 });
 
@@ -363,4 +369,178 @@ test('purchase and stores permissions follow SharePoint groups', async () => {
 test('document numbers start a new sequence for unknown types', async () => {
   expect(await db.docNumber('ZZZ')).toBe('ZZZ-00001');
   expect(await db.docNumber('ZZZ')).toBe('ZZZ-00002');
+});
+
+// ── Finance ────────────────────────────────────────────────────────────────
+const accId = async (code) => (await db.one('chart_of_accounts', { account_code: code })).id;
+const fcall = (method, path, opts = {}) => call(method, path, { user: fin, ...opts });
+
+test('finance: chart of accounts lists, tree, create and update', async () => {
+  const posting = (await fcall('GET', '/finance/accounts')).body.data;
+  expect(posting.every((a) => a.allow_direct_posting === 1)).toBe(true);
+  const all = (await fcall('GET', '/finance/accounts', { query: { include_header: 'true', is_active: 'all' } })).body.data;
+  expect(all).toHaveLength(111);
+  expect(all.find((a) => a.account_code === '1121')).toMatchObject({ parent_name: 'Bank Accounts', is_bank_account: 1 });
+  const tree = (await fcall('GET', '/finance/accounts/tree')).body.data;
+  expect(tree.map((t) => t.account_code)).toEqual(['1000', '2000', '3000', '4000', '5000', '6000']);
+  expect(tree[0].children[0].children.map((c) => c.account_code)).toContain('1120');
+  const parent = await accId('6200');
+  const c = await fcall('POST', '/finance/accounts', { body: { account_code: '6280', account_name: 'Cleaning', account_type: 'expense', normal_balance: 'debit', parent_account_id: parent } });
+  expect(c.status).toBe(201);
+  expect(await db.get('chart_of_accounts', c.body.data.id)).toMatchObject({ level: 3, parent_code: '6200', allow_direct_posting: 1 });
+  expect((await fcall('POST', '/finance/accounts', { body: { account_code: '6280', account_name: 'X', account_type: 'expense', normal_balance: 'debit' } })).status).toBe(409);
+  await fcall('PUT', `/finance/accounts/${c.body.data.id}`, { body: { account_name: 'Cleaning Services' } });
+  expect(await db.get('chart_of_accounts', c.body.data.id)).toMatchObject({ account_name: 'Cleaning Services', is_active: 1 });
+});
+
+test('finance: journal entries validate, post, reverse and feed the reports', async () => {
+  const bank = await accId('1121'), capital = await accId('3100'), rent = await accId('6210'), sales = await accId('4130');
+  const bad = await fcall('POST', '/finance/journal', { body: { entry_date: '2026-11-01', description: 'x', lines: [{ account_id: bank, debit_amount: 10 }, { account_id: capital, credit_amount: 9 }] } });
+  expect(bad).toMatchObject({ status: 400, body: { message: 'Journal entry is not balanced. Debit: 10.00, Credit: 9.00' } });
+  const header = await fcall('POST', '/finance/journal', { body: { entry_date: '2026-11-01', description: 'x', lines: [{ account_id: await accId('1120'), debit_amount: 10 }, { account_id: capital, credit_amount: 10 }] } });
+  expect(header.status).toBe(400);
+  const je = async (date, lines, description = 'Test') => {
+    const r = await fcall('POST', '/finance/journal', { body: { entry_date: date, description, lines } });
+    expect(r.status).toBe(201);
+    return r.body.data;
+  };
+  const a = await je('2026-11-01', [{ account_id: bank, debit_amount: 100000 }, { account_id: capital, credit_amount: 100000 }], 'Capital');
+  const b = await je('2026-11-10', [{ account_id: bank, debit_amount: 30000 }, { account_id: sales, credit_amount: 30000 }]);
+  const c = await je('2026-11-15', [{ account_id: rent, debit_amount: 12000 }, { account_id: bank, credit_amount: 12000 }]);
+  const draft = await je('2026-11-20', [{ account_id: rent, debit_amount: 999 }, { account_id: bank, credit_amount: 999 }]);
+  expect([a.entry_no, draft.entry_no]).toEqual(['JV-00001', 'JV-00004']);
+  for (const e of [a, b, c]) expect((await fcall('POST', `/finance/journal/${e.id}/post`)).status).toBe(200);
+  expect((await fcall('POST', `/finance/journal/${a.id}/post`)).status).toBe(400);
+  expect((await db.get('chart_of_accounts', bank)).current_balance).toBe(118000);
+
+  // Drafts do not count in the reports
+  const pl = (await fcall('GET', '/finance/reports/profit-loss', { query: { from_date: '2026-11-01', to_date: '2026-11-30' } })).body.data;
+  expect(pl).toMatchObject({ revenue: { total: 30000 }, operating_expenses: { total: 12000 }, net_profit: 18000, net_margin: '60.00' });
+  const bs = (await fcall('GET', '/finance/reports/balance-sheet', { query: { as_of_date: '2026-11-30' } })).body.data;
+  expect(bs).toMatchObject({ assets: { total: 118000 }, liabilities: { total: 0 }, equity: { total: 118000 }, is_balanced: true });
+  expect(bs.assets.items.find((i) => i.account_code === '1121')).toMatchObject({ balance: 118000, amount: 118000 });
+  const tb = (await fcall('GET', '/finance/reports/trial-balance', { query: { as_of_date: '2026-11-30' } })).body.data;
+  expect(tb.totals).toEqual({ debit: 130000, credit: 130000, is_balanced: true });
+  expect(tb.accounts.find((r) => r.account_code === '1121')).toMatchObject({ period_debit: 130000, period_credit: 12000, closing_debit: 118000, closing_credit: 0 });
+
+  // Reverse the rent: a draft reversal; once posted the rent is cancelled
+  const rev = await fcall('POST', `/finance/journal/${c.id}/reverse`, { body: { reversal_date: '2026-11-30' } });
+  expect(rev.body.data.entry_no).toBe('JV-00005');
+  expect((await fcall('GET', `/finance/journal/${c.id}`)).body.data.status).toBe('reversed');
+  const revDetail = (await fcall('GET', `/finance/journal/${rev.body.data.id}`)).body.data;
+  expect(revDetail).toMatchObject({ status: 'draft', description: 'Reversal of JV-00003', reversed_entry_id: c.id });
+  expect(revDetail.lines.find((l) => l.account_code === '6210')).toMatchObject({ debit_amount: 0, credit_amount: 12000 });
+  const before = (await fcall('GET', '/finance/reports/profit-loss', { query: { from_date: '2026-11-01', to_date: '2026-11-30' } })).body.data;
+  expect(before.net_profit).toBe(18000);
+  await fcall('POST', `/finance/journal/${rev.body.data.id}/post`);
+  const after = (await fcall('GET', '/finance/reports/profit-loss', { query: { from_date: '2026-11-01', to_date: '2026-11-30' } })).body.data;
+  expect(after.net_profit).toBe(30000);
+  expect((await db.get('chart_of_accounts', bank)).current_balance).toBe(130000);
+
+  const list = (await fcall('GET', '/finance/journal', { query: { status: 'draft' } })).body.data;
+  expect(list.entries.map((e) => e.entry_no)).toEqual(['JV-00004']);
+  expect(list.entries[0]).toMatchObject({ first_name: null });
+  const ledger = (await fcall('GET', `/finance/accounts/${bank}/ledger`, { query: { limit: 2, page: 2 } })).body.data;
+  expect(ledger.pagination).toMatchObject({ total: 4, page: 2 });
+  expect(ledger.lines.map((l) => l.running_balance)).toEqual([118000, 130000]);
+});
+
+test('finance: vouchers post journals, move the bank balance and the cash flow', async () => {
+  const ba = await fcall('POST', '/finance/bank-accounts', { body: { account_code: 'BNK1', account_name: 'Main', bank_name: 'ENBD', account_number: '123', opening_balance: 5000, coa_account_id: await accId('1121') } });
+  expect(ba.status).toBe(201);
+  expect((await fcall('POST', '/finance/bank-accounts', { body: { account_code: 'BNK1', account_name: 'Dup', bank_name: 'X', account_number: '9' } })).status).toBe(409);
+  const pv = await fcall('POST', '/finance/vouchers', { body: { type: 'payment', voucher_date: '2026-12-01', payment_type: 'bank_transfer', paid_to: 'Landlord', bank_account_id: ba.body.data.id, account_id: await accId('6210'), amount: 2000 } });
+  expect(pv.body.data.voucher_no).toBe('PV-00001');
+  const rv = await fcall('POST', '/finance/vouchers', { body: { type: 'receipt', voucher_date: '2026-12-02', payment_type: 'cheque', received_from: 'Customer', bank_account_id: ba.body.data.id, account_id: await accId('4130'), amount: 3500 } });
+  const cash = await fcall('POST', '/finance/vouchers', { body: { type: 'payment', voucher_date: '2026-12-03', payment_type: 'cash', paid_to: 'Courier', account_id: await accId('6260'), amount: 80 } });
+  expect((await fcall('POST', '/finance/vouchers', { body: { type: 'payment', voucher_date: '2026-12-03' } })).status).toBe(400);
+  const ap = await fcall('POST', `/finance/vouchers/payment/${pv.body.data.id}/approve`);
+  expect(ap.body).toMatchObject({ message: 'Voucher approved and posted', data: { entry_no: 'JV-00001' } });
+  expect((await fcall('POST', `/finance/vouchers/payment/${pv.body.data.id}/approve`)).status).toBe(400);
+  await fcall('POST', `/finance/vouchers/receipt/${rv.body.data.id}/approve`);
+  await fcall('POST', `/finance/vouchers/payment/${cash.body.data.id}/approve`);
+
+  const banks = (await fcall('GET', '/finance/bank-accounts')).body.data;
+  expect(banks[0]).toMatchObject({ current_balance: 6500, coa_account_name: 'Main Bank Account - AED' });
+  const tx = (await fcall('GET', '/finance/bank-transactions')).body.data.transactions;
+  expect(tx.map((t) => [t.transaction_no, t.transaction_type, t.debit_amount, t.credit_amount, t.running_balance])).toEqual([
+    ['BT-00002', 'deposit', 3500, 0, 6500], ['BT-00001', 'withdrawal', 0, 2000, 3000],
+  ]);
+  const vouchers = (await fcall('GET', '/finance/vouchers', { query: { type: 'payment' } })).body.data.vouchers;
+  expect(vouchers.map((v) => [v.voucher_no, v.status, v.bank_account_name])).toEqual([['PV-00002', 'paid', null], ['PV-00001', 'paid', 'Main']]);
+  expect((await db.one('chart_of_accounts', { account_code: '1112' })).current_balance).toBe(-80);
+  const cf = (await fcall('GET', '/finance/reports/cash-flow', { query: { from_date: '2026-12-01', to_date: '2026-12-31' } })).body.data;
+  expect(cf.summary).toEqual({ total_inflow: 3500, total_outflow: 2000, net_cash_flow: 1500 });
+
+  const cc = (await fcall('GET', '/finance/cost-centers')).body.data;
+  expect(cc.find((c) => c.cc_code === 'HR')).toMatchObject({ dept_name: 'Human Resources' });
+  expect((await fcall('GET', '/finance/tax-rates')).body.data.find((t) => t.tax_code === 'VAT5').tax_account_name).toBe('VAT Payable');
+  const fp = (await fcall('GET', '/finance/fiscal-periods')).body.data;
+  expect(fp[0].period_no).toBe(12);
+  const fa = await fcall('POST', '/finance/fixed-assets', { body: { asset_name: 'Forklift', purchase_cost: 60000, salvage_value: 5000, useful_life_years: 5 } });
+  expect((await fcall('GET', '/finance/fixed-assets')).body.data.assets[0]).toMatchObject({ id: fa.body.data.id, asset_code: 'FA-00001', net_book_value: 55000, depreciation_rate: 20 });
+});
+
+test('fixed expenses: schedule, payments, summary, monthly view and delete rule', async () => {
+  const { buildPaymentSchedule, effectiveStatus } = require('../handlers/fixedExpenses');
+  const sched = buildPaymentSchedule({ amount: 300, frequency: 'quarterly', due_day: 31, start_date: '2026-01-10', end_date: '2026-12-31' }, '2026-05-01');
+  expect(sched.map((r) => [r.due_date, r.status])).toEqual([['2026-01-28', 'overdue'], ['2026-04-28', 'overdue'], ['2026-07-28', 'pending'], ['2026-10-28', 'pending']]);
+  expect(effectiveStatus({ status: 'pending', due_date: '2020-01-01' })).toBe('overdue');
+
+  const now = new Date();
+  const y = now.getFullYear(), m = now.getMonth() + 1;
+  const ym = (yy, mm) => `${yy}-${String(mm).padStart(2, '0')}`;
+  const r = await fcall('POST', '/finance/fixed-expenses', { body: { expense_name: 'Office rent', category: 'Rent & Lease', amount: 6000, frequency: 'monthly', due_day: 1, start_date: `${ym(y - 1, m)}-01`, account_id: await accId('6210') } });
+  expect(r.status).toBe(201);
+  const id = r.body.data.id;
+  const nextY = m === 12 ? y + 1 : y, nextM = m === 12 ? 1 : m + 1;
+  await fcall('POST', '/finance/fixed-expenses', { body: { expense_name: 'Insurance', amount: 1200, frequency: 'yearly', start_date: `${ym(nextY, nextM)}-01` } });
+  expect((await fcall('POST', '/finance/fixed-expenses', { body: { amount: 1 } })).status).toBe(400);
+  // 12 past months + this month + 24 ahead
+  expect(await db.all('fixed_expense_payments', { expense_id: id })).toHaveLength(37);
+  await fcall('POST', `/finance/fixed-expenses/${id}/mark-paid`, { body: { period_month: m, period_year: y, actual_amount: 6100, payment_ref: 'TRF-1' } });
+
+  const list = (await fcall('GET', '/finance/fixed-expenses')).body.data;
+  expect(list.find((e) => e.id === id)).toMatchObject({ current_month_status: 'paid', ytd_paid: 6100, account_code: '6210' });
+  const sum = (await fcall('GET', '/finance/fixed-expenses/summary')).body.data;
+  expect(sum).toMatchObject({ total_active: 2, monthly_outflow: 6100, paid_this_month: 6100, pending_this_month: 0, overdue_count: 12, salary_total: 0 });
+  expect(sum.by_category[0]).toMatchObject({ category: 'Rent & Lease', count: 1, monthly_equiv: 6000 });
+  const month = (await fcall('GET', `/finance/fixed-expenses/monthly/${y}/${m}`)).body.data;
+  expect(month).toMatchObject({ fixedTotal: 6000, paidFixed: 6100, pendingFixed: 0, overdueFixed: 0, salaries: [] });
+  const next = (await fcall('GET', `/finance/fixed-expenses/monthly/${nextY}/${nextM}`)).body.data;
+  expect(next.fixed.map((f) => f.expense_name).sort()).toEqual(['Insurance', 'Office rent']);
+  expect(next).toMatchObject({ fixedTotal: 7200, pendingFixed: 2 });
+  const detail = (await fcall('GET', `/finance/fixed-expenses/${id}`)).body.data;
+  expect(detail.payments[0]).toMatchObject({ period_year: y + 2 });
+
+  // Salaries show only for people who may see payroll
+  await addEmployee();
+  expect((await call('GET', `/finance/fixed-expenses/monthly/${y}/${m}`, { user: owner })).body.data.salaryTotal).toBe(5000);
+  expect((await fcall('GET', `/finance/fixed-expenses/monthly/${y}/${m}`)).body.data.salaries).toEqual([]);
+
+  // Changing the amount rebuilds unpaid payments, keeps paid ones
+  await fcall('PUT', `/finance/fixed-expenses/${id}`, { body: { ...detail, amount: 6500 } });
+  const pays = await db.all('fixed_expense_payments', { expense_id: id });
+  expect(pays.filter((p) => p.status === 'paid')).toHaveLength(1);
+  expect(pays.filter((p) => p.status !== 'paid').every((p) => p.amount === 6500)).toBe(true);
+  expect((await fcall('DELETE', `/finance/fixed-expenses/${id}`)).body.message).toBe('Cannot delete — 1 payment(s) already recorded');
+  const other = list.find((e) => e.id !== id);
+  expect((await fcall('DELETE', `/finance/fixed-expenses/${other.id}`)).status).toBe(200);
+  expect(await db.all('fixed_expense_payments', { expense_id: other.id })).toHaveLength(0);
+});
+
+test('finance permissions follow SharePoint groups', async () => {
+  const purchaser = buildUser({ id: 4, name: 'P', email: 'p@example.com', isOwner: false, groups: ['ERP Purchase'] });
+  expect((await call('GET', '/finance/accounts', { user: purchaser })).status).toBe(403);
+  expect((await call('GET', '/finance/journal', { user: manager })).status).toBe(403);
+  expect((await call('GET', '/finance/reports/trial-balance', { user: staff, query: { as_of_date: '2026-12-31' } })).status).toBe(403);
+  // Finance: all of Finance, supplier invoices and payments; orders read-only; no HR
+  expect(fin.permissions.FIN_AR).toBeUndefined();
+  expect(fin.permissions.PUR_INV).toMatchObject({ view: true, create: true, delete: false });
+  expect(fin.permissions.PUR_PO).toMatchObject({ view: true, create: false });
+  expect((await fcall('GET', '/purchase/invoices')).status).toBe(200);
+  expect((await fcall('POST', '/purchase/orders', { body: {} })).status).toBe(403);
+  expect((await fcall('GET', '/hr/payroll')).status).toBe(403);
+  expect(fin.roleCode).toBe('FINANCE');
+  expect(owner.permissions.FIN_RPT.delete).toBe(true);
 });

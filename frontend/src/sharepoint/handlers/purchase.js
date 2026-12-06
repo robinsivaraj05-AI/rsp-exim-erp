@@ -1,8 +1,8 @@
 // Port of backend/src/controllers/purchaseController.js for SharePoint mode.
 // Same routes, rules and response shapes; data lives in SharePoint lists.
-// Not available here (no Finance module in SharePoint yet): tax rates, units
-// of measure, bank accounts and journal entries. Their names show as empty
-// and payments do not change a bank balance.
+// As in the server version, supplier invoices and payments do not post
+// journal entries or change a bank balance. Tax rates and units of measure
+// are not looked up here: their names show as empty and tax is 0.
 import { ok, created, fail, paginate, like, num, round2, byId, nowIso, today } from '../core';
 import { addMovement, childrenOf, groupBy } from './stock';
 
