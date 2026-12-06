@@ -1,0 +1,17 @@
+/* App-level styles - main theme is in index.css */
+@keyframes spin {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+.animate-spin { animation: spin 0.65s linear infinite; }
+
+.mobile-only   { display: none !important; }
+.desktop-only  { display: flex; }
+.desktop-toggle { display: flex; }
+
+@media (max-width: 768px) {
+  .mobile-only    { display: flex !important; }
+  .desktop-only   { display: none !important; }
+  .desktop-toggle { display: none !important; }
+}
