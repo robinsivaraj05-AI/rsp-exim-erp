@@ -15,6 +15,7 @@ import fxe from './handlers/fixedExpenses';
 import sales from './handlers/sales';
 import logistics from './handlers/logistics';
 import projects from './handlers/projects';
+import service from './handlers/service';
 import { HttpError } from './core';
 
 const R = [
@@ -306,6 +307,42 @@ const R = [
   ['PATCH', '/projects/:id/milestones/:mid/complete', 'PROJ_EXEC', 'edit', projects.completeMilestone],
   ['POST', '/projects/:id/milestones/:mid/invoice', 'PROJ_QUOT', 'create', projects.invoiceMilestone],
   ['DELETE', '/projects/:id/milestones/:mid', 'PROJ_EXEC', 'edit', projects.deleteMilestone],
+
+  // Lift service (SharePoint version only)
+  ['GET', '/service/dashboard', 'SERVICE', 'view', service.getServiceDashboard],
+  ['GET', '/service/technicians', 'SERVICE', 'view', service.getTechnicians],
+  ['GET', '/service/customers', 'SERVICE', 'view', sales.getCustomersList],
+  ['GET', '/service/products', 'SERVICE', 'view', inventory.getProductsList],
+  ['GET', '/service/lifts', 'SRV_LIFT', 'view', service.getLifts],
+  ['POST', '/service/lifts', 'SRV_LIFT', 'create', service.createLift],
+  ['GET', '/service/lifts/:id', 'SRV_LIFT', 'view', service.getLiftById],
+  ['PUT', '/service/lifts/:id', 'SRV_LIFT', 'edit', service.updateLift],
+  ['GET', '/service/inspections', 'SRV_INSP', 'view', service.getInspections],
+  ['POST', '/service/inspections', 'SRV_INSP', 'create', service.createInspection],
+  ['DELETE', '/service/inspections/:id', 'SRV_INSP', 'edit', service.deleteInspection],
+  ['GET', '/service/billing', 'SRV_BILL', 'view', service.getBillingDue],
+  ['GET', '/service/contracts', 'SRV_AMC', 'view', service.getContracts],
+  ['POST', '/service/contracts', 'SRV_AMC', 'create', service.createContract],
+  ['GET', '/service/contracts/:id', 'SRV_AMC', 'view', service.getContractById],
+  ['PUT', '/service/contracts/:id', 'SRV_AMC', 'edit', service.updateContract],
+  ['PATCH', '/service/contracts/:id/activate', 'SRV_AMC', 'approve', service.activateContract],
+  ['PATCH', '/service/contracts/:id/cancel', 'SRV_AMC', 'approve', service.cancelContract],
+  ['POST', '/service/contracts/:id/renew', 'SRV_AMC', 'create', service.renewContract],
+  ['POST', '/service/contracts/:id/billings/:billingId/invoice', 'SRV_BILL', 'create', service.invoiceBilling],
+  ['GET', '/service/visits', 'SRV_PM', 'view', service.getVisits],
+  ['POST', '/service/visits', 'SRV_PM', 'create', service.createVisit],
+  ['GET', '/service/visits/:id', 'SRV_PM', 'view', service.getVisitById],
+  ['PUT', '/service/visits/:id', 'SRV_PM', 'edit', service.updateVisit],
+  ['PATCH', '/service/visits/:id/complete', 'SRV_PM', 'edit', service.completeVisit],
+  ['GET', '/service/calls', 'SRV_CALL', 'view', service.getCalls],
+  ['POST', '/service/calls', 'SRV_CALL', 'create', service.createCall],
+  ['GET', '/service/calls/:id', 'SRV_CALL', 'view', service.getCallById],
+  ['PATCH', '/service/calls/:id/assign', 'SRV_CALL', 'edit', service.assignCall],
+  ['PATCH', '/service/calls/:id/attend', 'SRV_CALL', 'edit', service.attendCall],
+  ['PATCH', '/service/calls/:id/resolve', 'SRV_CALL', 'edit', service.resolveCall],
+  ['PATCH', '/service/calls/:id/close', 'SRV_CALL', 'edit', service.closeCall],
+  ['PATCH', '/service/calls/:id/cancel', 'SRV_CALL', 'edit', service.cancelCall],
+  ['POST', '/service/calls/:id/invoice', 'SRV_BILL', 'create', service.invoiceCall],
 
 
   ['GET', '/master/departments', null, null, common.getDepartments],

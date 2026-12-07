@@ -886,3 +886,123 @@ test('projects permissions and the staff directory', async () => {
   expect((await call('PUT', '/master/company', { user: owner, body: { food_rate_per_person_per_day: 15 } })).status).toBe(200);
   expect((await pcall('GET', '/master/company')).body.data.food_rate_per_person_per_day).toBe(15);
 });
+
+// ── Service ──────────────────────────────────────────────────────────────────
+const tech2 = buildUser({ id: 15, name: 'Sami Service', email: 'sami@example.com', isOwner: false, groups: ['ERP Service'] });
+const vcall = (method, path, opts = {}) => call(method, path, { user: tech2, ...opts });
+
+async function liftsUnderContract({ start = '2026-01-01', value = 12000 } = {}) {
+  const c = await addCustomer({ company_name: 'Al Barsha Towers', payment_terms: 30 });
+  const lift = async (extra) => (await vcall('POST', '/service/lifts', { body: { customer_id: c.id, building_name: 'Tower 1', unit_type: 'passenger', stops: 16, ...extra } })).body.data;
+  const l1 = await lift({ handover_date: '2020-01-01' });
+  const l2 = await lift({ handover_date: '2020-01-01' });
+  const k = (await vcall('POST', '/service/contracts', { body: { customer_id: c.id, start_date: start, contract_value: value, visits_per_year: 4, billing_frequency: 'quarterly', lift_ids: [l1.id, l2.id] } })).body.data;
+  return { c, l1, l2, k };
+}
+
+test('service: lift register, contract activation, billing and renewal', async () => {
+  const { c, l1, l2, k } = await liftsUnderContract();
+  expect(tech2.roleCode).toBe('SERVICE');
+  expect(l1.unit_code).toBe('LFT-00001');
+  expect(k.contract_number).toMatch(/^AMC-/);
+  let lift = (await vcall('GET', `/service/lifts/${l1.id}`)).body.data;
+  expect(lift.warranty_end).toBe('2020-12-31');
+  expect(lift.under_warranty).toBe(false);
+  expect(lift.contract_id).toBeNull();
+  // A lift of another customer cannot join
+  const other = await addCustomer({ company_name: 'Other LLC' });
+  const ol = (await vcall('POST', '/service/lifts', { body: { customer_id: other.id, building_name: 'X' } })).body.data;
+  expect((await vcall('PUT', `/service/contracts/${k.id}`, { body: { lift_ids: [l1.id, ol.id] } })).status).toBe(400);
+  // Activate: 4 visits per lift, 4 quarterly billings
+  const act = await vcall('PATCH', `/service/contracts/${k.id}/activate`);
+  expect(act.body.data.visits_scheduled).toBe(8);
+  expect((await vcall('PATCH', `/service/contracts/${k.id}/activate`)).status).toBe(400);
+  expect((await vcall('PUT', `/service/contracts/${k.id}`, { body: { contract_value: 1 } })).status).toBe(400);
+  const detail = (await vcall('GET', `/service/contracts/${k.id}`)).body.data;
+  expect(detail.end_date).toBe('2026-12-31');
+  expect(detail.billings.map((b) => [b.period_start, b.amount, b.total_amount])).toEqual([
+    ['2026-01-01', 3000, 3150], ['2026-04-01', 3000, 3150], ['2026-07-01', 3000, 3150], ['2026-10-01', 3000, 3150]]);
+  const visits = (await vcall('GET', '/service/visits', { query: { lift_id: l1.id } })).body.data;
+  expect(visits.map((v) => v.scheduled_date)).toEqual(['2026-01-01', '2026-04-01', '2026-07-01', '2026-10-01']);
+  // A second contract on the same lifts overlapping is refused
+  const k2 = (await vcall('POST', '/service/contracts', { body: { customer_id: c.id, start_date: '2026-06-01', contract_value: 1, lift_ids: [l2.id] } })).body.data;
+  expect((await vcall('PATCH', `/service/contracts/${k2.id}/activate`)).status).toBe(400);
+  // Raise the first billing: a posted sales invoice in AR
+  const inv = await vcall('POST', `/service/contracts/${k.id}/billings/${detail.billings[0].id}/invoice`, { body: { invoice_date: '2026-01-01' } });
+  expect(inv.status).toBe(201);
+  const si = await db.get('sales_invoices', inv.body.data.id);
+  expect(si).toMatchObject({ customer_id: c.id, subtotal: 3000, tax_amount: 150, total_amount: 3150, status: 'posted', due_date: '2026-01-31' });
+  expect(await db.all('sales_invoice_lines', { invoice_id: si.id })).toHaveLength(1);
+  expect((await vcall('POST', `/service/contracts/${k.id}/billings/${detail.billings[0].id}/invoice`)).status).toBe(400);
+  // Finance sees it in receivables and may raise the next period, but not change contracts
+  expect((await call('GET', '/sales/invoices', { user: fin })).body.data.some((x) => x.invoice_number === inv.body.data.invoice_number)).toBe(true);
+  expect((await call('POST', `/service/contracts/${k.id}/billings/${detail.billings[1].id}/invoice`, { user: fin })).status).toBe(201);
+  expect((await call('POST', '/service/contracts', { user: fin, body: {} })).status).toBe(403);
+  expect((await call('GET', '/service/lifts', { user: seller })).status).toBe(403);
+  // Renewal: a draft for next year with the same lifts, value +5%
+  const ren = await vcall('POST', `/service/contracts/${k.id}/renew`, { body: { increase_pct: 5 } });
+  expect(ren.body.data).toMatchObject({ contract_value: 12600, start_date: '2027-01-01', end_date: '2027-12-31' });
+  expect((await vcall('GET', `/service/contracts/${ren.body.data.id}`)).body.data.lifts).toHaveLength(2);
+  expect((await vcall('POST', `/service/contracts/${k.id}/renew`)).status).toBe(400);
+  lift = (await vcall('GET', '/service/lifts', { query: { coverage: 'contract' } })).body.data;
+  expect(lift.map((x) => x.id).sort()).toEqual([l1.id, l2.id]);
+});
+
+test('service: visits with checklist, breakdown calls, SLA and chargeable invoice', async () => {
+  const { l1, k } = await liftsUnderContract({ start: '2026-01-01' });
+  await vcall('PATCH', `/service/contracts/${k.id}/activate`);
+  const v = (await vcall('GET', '/service/visits', { query: { lift_id: l1.id } })).body.data[0];
+  const full = (await vcall('GET', `/service/visits/${v.id}`)).body.data;
+  expect(full.checklist).toHaveLength(18);
+  const bad = full.checklist.map((x, i) => ({ ...x, result: i === 6 ? 'attention' : 'ok' }));
+  expect((await vcall('PATCH', `/service/visits/${v.id}/complete`, { body: { checklist: bad } })).status).toBe(400);
+  bad[6].remarks = 'Door operator belt worn';
+  const done = await vcall('PATCH', `/service/visits/${v.id}/complete`, { body: { completed_date: '2026-01-03', checklist: bad, findings: 'Belt worn' } });
+  expect(done.body.data.attention).toBe(1);
+  expect((await db.get('lifts', l1.id)).last_service_date).toBe('2026-01-03');
+  expect((await vcall('GET', `/service/visits/${v.id}`)).body.data.checklist[6]).toMatchObject({ result: 'attention', remarks: 'Door operator belt worn' });
+
+  // Entrapment under a comprehensive contract: emergency, 60 min SLA, lift out of service
+  const call1 = (await vcall('POST', '/service/calls', { body: { lift_id: l1.id, reported_at: '2026-03-10T08:00:00Z', passengers_trapped: 1, description: 'Trapped' } })).body.data;
+  expect(call1).toMatchObject({ priority: 'emergency', coverage: 'comprehensive', sla_response_min: 60 });
+  expect((await db.get('lifts', l1.id)).status).toBe('out_of_service');
+  expect((await vcall('PATCH', `/service/calls/${call1.id}/close`)).status).toBe(400);
+  await vcall('PATCH', `/service/calls/${call1.id}/assign`, { body: { assigned_to: 3 } });
+  const att = await vcall('PATCH', `/service/calls/${call1.id}/attend`, { body: { attended_at: '2026-03-10T08:40:00Z' } });
+  expect(att.body.data).toMatchObject({ response_min: 40, sla_met: true });
+  const res = await vcall('PATCH', `/service/calls/${call1.id}/resolve`, { body: { resolved_at: '2026-03-10T10:00:00Z', action_taken: 'Released passengers, reset door lock', labour_charge: 300, parts: [{ description: 'Door contact', quantity: 1, unit_price: 80 }] } });
+  expect(res.body.data.chargeable_total).toBe(0);
+  expect((await db.get('lifts', l1.id)).status).toBe('active');
+  expect((await vcall('POST', `/service/calls/${call1.id}/invoice`)).status).toBe(400);
+  expect((await vcall('PATCH', `/service/calls/${call1.id}/close`, { body: { customer_rep: 'Guard' } })).status).toBe(200);
+
+  // After the contract ends the call is chargeable; late attendance misses the SLA
+  const call2 = (await vcall('POST', '/service/calls', { body: { lift_id: l1.id, reported_at: '2027-02-01T08:00:00Z', priority: 'normal' } })).body.data;
+  expect(call2).toMatchObject({ coverage: 'chargeable', sla_response_min: 1440 });
+  await vcall('PATCH', `/service/calls/${call2.id}/attend`, { body: { attended_at: '2027-02-02T10:00:00Z' } });
+  await vcall('PATCH', `/service/calls/${call2.id}/resolve`, { body: { action_taken: 'Replaced button', labour_charge: 250, parts: [{ description: 'Push button', quantity: 2, unit_price: 60 }] } });
+  const c2 = (await vcall('GET', `/service/calls/${call2.id}`)).body.data;
+  expect(c2).toMatchObject({ sla_met: 0, labour_charge: 250, parts_charge: 120 });
+  const inv = await vcall('POST', `/service/calls/${call2.id}/invoice`, { body: { invoice_date: '2027-02-03' } });
+  expect(inv.body.data.total_amount).toBe(388.5);
+  expect((await vcall('POST', `/service/calls/${call2.id}/invoice`)).status).toBe(400);
+
+  // Inspections and the dashboard
+  await vcall('POST', '/service/inspections', { body: { lift_id: l1.id, inspection_date: '2020-01-10', certificate_no: 'C-1' } });
+  const insp = (await vcall('GET', '/service/inspections', { query: { state: 'expired' } })).body.data;
+  expect(insp.map((x) => x.lift_id)).toContain(l1.id);
+  const dash = (await vcall('GET', '/service/dashboard')).body.data;
+  expect(dash.lifts.total).toBe(2);
+  expect(dash.certificates.none).toBe(1);
+});
+
+test('preview demo data loads, service included', async () => {
+  const { seedDemoData } = require('../demoData');
+  await seedDemoData(db);
+  const dash = (await vcall('GET', '/service/dashboard')).body.data;
+  expect(dash.lifts.total).toBe(5);
+  expect(dash.contracts.active).toBe(1);
+  expect(dash.calls.trapped_open).toBe(1);
+  expect(dash.certificates.expiring).toBe(1);
+  expect((await vcall('GET', '/service/contracts')).body.data.map((c) => c.status).sort()).toEqual(['active', 'draft', 'expired']);
+});

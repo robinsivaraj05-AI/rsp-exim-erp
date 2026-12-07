@@ -6,6 +6,8 @@ import fxe from './handlers/fixedExpenses';
 import sales from './handlers/sales';
 import logistics from './handlers/logistics';
 import projects from './handlers/projects';
+import service, { addMonths } from './handlers/service';
+import { today, addDays } from './core';
 
 export async function seedDemoData(db) {
   const people = [
@@ -40,6 +42,7 @@ export async function seedDemoData(db) {
   await seedSalesDemo(db);
   await seedLogisticsDemo(db);
   await seedProjectsDemo(db);
+  await seedServiceDemo(db);
 }
 
 // Suppliers, products, an approved and received order, and an issue slip,
@@ -250,4 +253,74 @@ export async function seedProjectsDemo(db) {
     project_name: 'City Mall – 4 escalators', project_category_id: cats.get('ESC'), site_location: 'Al Qusais', total_working_days: 60, planned_start_date: '2027-02-01',
   })).data;
   await call(projects.addLineItem, { category_code: 'materials', description: 'Escalator 30°, 1000 mm step, 5.5 m rise', quantity: 4, unit: 'unit', unit_rate: 165000 }, { id: esc.id });
+}
+
+// Lifts under contract, under warranty and with no cover; an active AMC with
+// its visits and billing, open breakdown calls (one entrapment), a completed
+// visit with its checklist, and inspections (one certificate expiring).
+// Dates follow today so the preview always looks current.
+export async function seedServiceDemo(db) {
+  const user = { id: 1, username: 'owner@example.com' };
+  const call = (fn, body = {}, params = {}) => fn({ db, body, params, query: {}, user });
+  const now = today();
+  const customers = await db.all('customers');
+  const cust = (name) => customers.find((c) => c.company_name.startsWith(name))?.id || customers[0]?.id;
+  const staff = await db.all('staff_directory');
+  const [marinaProject] = await db.all('projects');
+  const lift = async (b) => (await call(service.createLift, b)).data.id;
+  const ab1 = await lift({ customer_id: cust('Al Barsha'), building_name: 'Al Barsha Tower 1', site_address: 'Al Barsha 1, Dubai', city: 'Dubai', unit_type: 'passenger', brand: 'Jizoku', model: 'JZ-MRL 1000', serial_number: 'JZ21-0418', controller_type: 'Microprocessor VVVF', drive_type: 'Gearless MRL', capacity_kg: 1000, persons: 13, speed_mps: 1.75, stops: 16, floors_served: 'B1, G, 1–14', installed_date: '2021-03-10', handover_date: '2021-04-01' });
+  const ab2 = await lift({ customer_id: cust('Al Barsha'), building_name: 'Al Barsha Tower 1', site_address: 'Al Barsha 1, Dubai', city: 'Dubai', unit_type: 'passenger', brand: 'Jizoku', model: 'JZ-MRL 1000', serial_number: 'JZ21-0419', controller_type: 'Microprocessor VVVF', drive_type: 'Gearless MRL', capacity_kg: 1000, persons: 13, speed_mps: 1.75, stops: 16, floors_served: 'B1, G, 1–14', installed_date: '2021-03-10', handover_date: '2021-04-01' });
+  const ab3 = await lift({ customer_id: cust('Al Barsha'), building_name: 'Al Barsha Tower 1', site_address: 'Al Barsha 1, Dubai', city: 'Dubai', unit_type: 'goods', brand: 'Jizoku', model: 'JZ-G 2000', serial_number: 'JZ21-0420', drive_type: 'Geared', capacity_kg: 2000, speed_mps: 1, stops: 16, installed_date: '2021-03-10', handover_date: '2021-04-01' });
+  const mh = await lift({ customer_id: cust('Marina'), building_name: 'Marina Heights Tower A', site_address: 'Dubai Marina', city: 'Dubai', unit_type: 'passenger', brand: 'Jizoku', model: 'JZ-MRL 1000', serial_number: 'JZ26-0102', capacity_kg: 1000, persons: 13, speed_mps: 1.75, stops: 13, installed_date: addMonths(now, -5), handover_date: addMonths(now, -4), project_id: marinaProject?.id || null });
+  const esc = await lift({ customer_id: cust('Sharjah'), building_name: 'Al Majaz Waterfront', site_address: 'Al Majaz, Sharjah', city: 'Sharjah', unit_type: 'escalator', brand: 'Other', model: 'ESC 30°', serial_number: 'ES-17-5521', speed_mps: 0.5, installed_date: '2017-06-01', handover_date: '2017-07-01' });
+
+  // Active AMC for the Al Barsha lifts, started about 7 months ago
+  const start = `${addMonths(now, -7).slice(0, 7)}-01`;
+  const amc = (await call(service.createContract, {
+    customer_id: cust('Al Barsha'), contract_type: 'comprehensive', start_date: start, visits_per_year: 12, billing_frequency: 'quarterly',
+    contract_value: 54000, vat_pct: 5, response_emergency_min: 45, response_normal_hours: 4, lift_ids: [ab1, ab2, ab3],
+  })).data;
+  await call(service.activateContract, {}, { id: amc.id });
+  const bills = (await db.all('service_billings', { contract_id: amc.id })).sort((a, b) => a.period_no - b.period_no);
+  for (const b of bills.slice(0, 2)) await call(service.invoiceBilling, { invoice_date: b.period_start }, { id: amc.id, billingId: b.id });
+  // Past visits done, last month's one on lift 2 missed so it shows overdue
+  const visits = (await db.all('service_visits', { contract_id: amc.id })).filter((v) => v.scheduled_date < now);
+  const tech = staff[3]?.employee_id || staff[0]?.employee_id;
+  const lastMonth = addMonths(now, -1).slice(0, 7);
+  for (const v of visits) {
+    if (v.lift_id === ab2 && v.month >= lastMonth) continue;
+    const detail = v.scheduled_date >= addMonths(now, -1) && v.lift_id === ab1;
+    await call(service.completeVisit, {
+      completed_date: v.scheduled_date, technician_id: tech, time_in: '09:00', time_out: '10:30', customer_rep: 'Building security',
+      checklist: detail ? [{ item: 'Door safety edge / light curtain', result: 'attention', remarks: 'Two beams misaligned, realigned; replace curtain at next visit' }] : [],
+      findings: detail ? 'Light curtain intermittent on landing 7' : 'All checks normal', recommendations: detail ? 'Replace car door light curtain' : null,
+    }, { id: v.id });
+  }
+  // Expired AMC, now renewed as a draft, for the escalator
+  const old = (await call(service.createContract, { customer_id: cust('Sharjah'), contract_type: 'non_comprehensive', start_date: addDays(addMonths(now, -12), -20), visits_per_year: 6, billing_frequency: 'yearly', contract_value: 18000, lift_ids: [esc] })).data;
+  await call(service.activateContract, {}, { id: old.id });
+  for (const b of await db.all('service_billings', { contract_id: old.id })) await call(service.invoiceBilling, { invoice_date: b.period_start }, { id: old.id, billingId: b.id });
+  for (const v of await db.all('service_visits', { contract_id: old.id })) if (v.scheduled_date < now) await call(service.completeVisit, { completed_date: v.scheduled_date, technician_id: tech }, { id: v.id });
+  await call(service.renewContract, { increase_pct: 5 }, { id: old.id });
+
+  // Breakdown calls
+  const hoursAgo = (h) => new Date(Date.now() - h * 3600000).toISOString();
+  const c1 = (await call(service.createCall, { lift_id: ab1, reported_at: hoursAgo(26), caller_name: 'Security desk', caller_phone: '+971 4 555 0101', priority: 'high', description: 'Car stops between floors 9 and 10 intermittently' })).data;
+  await call(service.assignCall, { assigned_to: tech }, { id: c1.id });
+  await call(service.attendCall, { attended_at: hoursAgo(23) }, { id: c1.id });
+  await call(service.resolveCall, { resolved_at: hoursAgo(21), root_cause: 'Worn landing door roller at floor 10', action_taken: 'Replaced door roller set and adjusted interlock', parts: [{ description: 'Landing door roller set', quantity: 1, unit_price: 240 }] }, { id: c1.id });
+  await call(service.closeCall, { customer_rep: 'Yousef Karim' }, { id: c1.id });
+  const products = await db.all('products');
+  const button = products.find((p) => p.product_name === 'Landing Push Button');
+  const c2 = (await call(service.createCall, { lift_id: esc, reported_at: hoursAgo(50), caller_name: 'Mall operations', priority: 'normal', lift_stopped: 1, description: 'Escalator stopped, handrail safety switch tripped' })).data;
+  await call(service.assignCall, { assigned_to: staff[4]?.employee_id || tech }, { id: c2.id });
+  await call(service.attendCall, { attended_at: hoursAgo(30) }, { id: c2.id });
+  await call(service.resolveCall, { resolved_at: hoursAgo(27), root_cause: 'Handrail drive belt slipping', action_taken: 'Tensioned handrail, replaced broken call button at lower landing', labour_charge: 450, parts: [{ product_id: button?.id, quantity: 1 }] }, { id: c2.id });
+  await call(service.createCall, { lift_id: ab2, reported_at: hoursAgo(0.4), caller_name: 'Tower 1 reception', caller_phone: '+971 4 555 0102', passengers_trapped: 1, description: '2 passengers trapped at floor 6, doors not opening' });
+  await call(service.createCall, { lift_id: mh, reported_at: hoursAgo(3), caller_name: 'Lina Fares', priority: 'low', description: 'Car fan noisy' });
+
+  // Inspections: lift 1 valid, lift 2 expiring this month, escalator expired
+  for (const [lift_id, inspection_date, certificate_no] of [[ab1, addMonths(now, -3), 'DM-LFT-24-8812'], [ab2, addDays(addMonths(now, -12), 20), 'DM-LFT-24-8813'], [esc, addMonths(now, -14), 'SHJ-ESC-23-1190']]) {
+    await call(service.createInspection, { lift_id, inspection_date, agency: 'Third-party inspection body', inspector_name: 'Eng. K. Rahman', certificate_no, result: 'passed' });
+  }
 }

@@ -12,6 +12,7 @@ import {
   Download, Upload, ClipboardCheck, List, Database,
   UserCog, ShieldCheck, BarChart, LayoutGrid,
   Network, GitBranch, Briefcase, Calculator, Zap, Lock, HardHat,
+  Wrench, ArrowUpDown, PhoneCall, CalendarCheck, BadgeCheck,
   PanelLeftClose, PanelLeftOpen, LogOut
 } from 'lucide-react';
 
@@ -25,6 +26,7 @@ const iconMap = {
   Download, Upload, ClipboardCheck, List, Database,
   UserCog, ShieldCheck, BarChart, LayoutGrid,
   Network, GitBranch, Briefcase, Calculator, Zap, Lock, HardHat,
+  Wrench, ArrowUpDown, PhoneCall, CalendarCheck, BadgeCheck,
   LogOut
 };
 
@@ -75,6 +77,18 @@ const menuItems = [
     code: 'LOGISTICS', label: 'Logistics', icon: 'Ship',
     children: [
       { code: 'LOG_IMP', label: 'All Shipments', icon: 'Ship', path: '/logistics/shipments' },
+    ]
+  },
+  {
+    // Lift after-sales service: only in the SharePoint version
+    code: 'SERVICE', label: 'Lift Service', icon: 'Wrench', sharePointOnly: true,
+    children: [
+      { code: 'SERVICE',  label: 'Service Dashboard',     icon: 'LayoutDashboard', path: '/service/dashboard' },
+      { code: 'SRV_CALL', label: 'Breakdown Calls',       icon: 'PhoneCall',       path: '/service/calls' },
+      { code: 'SRV_PM',   label: 'Maintenance Visits',    icon: 'CalendarCheck',   path: '/service/visits' },
+      { code: 'SRV_AMC',  label: 'Maintenance Contracts', icon: 'FileText',        path: '/service/contracts' },
+      { code: 'SRV_LIFT', label: 'Lift Register',         icon: 'ArrowUpDown',     path: '/service/lifts' },
+      { code: 'SRV_INSP', label: 'Inspections',           icon: 'BadgeCheck',      path: '/service/inspections' },
     ]
   },
 
@@ -341,7 +355,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed, onToggleCollap
 
         {/* Navigation */}
         <nav style={{ padding: '6px 0 100px', flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
-          {visibleMenu(menuItems, hasPermission, isSuperAdmin).map((item, i) => (
+          {visibleMenu(menuItems.filter((m) => !m.sharePointOnly || user?.isSharePoint), hasPermission, isSuperAdmin).map((item, i) => (
             <MenuItem
               key={`${item.code || item.label}-${i}`}
               item={item}

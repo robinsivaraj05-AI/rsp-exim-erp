@@ -30,10 +30,15 @@
 //   logistics – ERP Logistics only (shipments and shipping lines)
 //   projects  – ERP Projects + ERP Finance (projects, estimations, quotations,
 //               manpower, expenses, installation stages, invoices)
+//   service   – ERP Service + ERP Finance (lift register, maintenance
+//               contracts, visits, breakdown calls, inspections)
+// `writers` adds groups that may also change a list of another level (ERP
+// Service raises contract and call invoices into the sales invoices).
 // `readers` adds groups that may read a list but not change it (Sales reads
 // products for quotation and order lines; Logistics reads suppliers,
 // customers and products for shipments; Projects reads customers, the staff
-// directory and attendance).
+// directory and attendance; Service reads customers, products, projects and
+// the staff directory).
 // ============================================================
 
 export const LIST_PREFIX = 'ERP ';
@@ -124,7 +129,7 @@ const T = {
   // salary breakdown. The ERP keeps it in step with the employee list; it is
   // what Projects uses for manpower costing.
   staff_directory: {
-    title: 'Staff Directory', access: 'hr', readers: ['projects'],
+    title: 'Staff Directory', access: 'hr', readers: ['projects', 'service'],
     cols: {
       employee_id: 'num', employee_code: 't', full_name: 't', designation: 't', department_id: 'num',
       is_active: 'b', employment_status: 't', daily_cost_rate: 'num', updated_at: 'dt',
@@ -440,7 +445,7 @@ const T = {
     defaults: { is_active: 1 },
   },
   products: {
-    title: 'Products', access: 'supply', readers: ['sales', 'logistics'],
+    title: 'Products', access: 'supply', readers: ['sales', 'logistics', 'service'],
     cols: {
       product_code: 't', product_name: 't', description: 'n', category_id: 'num', unit_id: 'num', barcode: 't', hs_code: 't',
       product_type: 't', cost_price: 'num', selling_price: 'num', currency_code: 't', track_inventory: 'b',
@@ -631,7 +636,7 @@ const T = {
 
   // ── Sales (access: sales) ────────────────────────────────────────────────
   customers: {
-    title: 'Customers', access: 'sales', readers: ['logistics', 'projects'],
+    title: 'Customers', access: 'sales', readers: ['logistics', 'projects', 'service'],
     cols: {
       customer_code: 't', company_name: 't', contact_person: 't', email: 't', phone: 't', mobile: 't', website: 't',
       address_line1: 't', address_line2: 't', city: 't', state_province: 't', postal_code: 't', country_code: 't', tax_id: 't',
@@ -692,7 +697,7 @@ const T = {
     defaults: { line_no: 1, quantity_shipped: 0, unit_price: 0, discount_pct: 0, tax_amount: 0 },
   },
   sales_invoices: {
-    title: 'Sales Invoices', access: 'sales',
+    title: 'Sales Invoices', access: 'sales', writers: ['service'],
     cols: {
       invoice_number: 't', invoice_date: 'd', due_date: 'd', customer_id: 'num', order_id: 'num', currency_code: 't',
       exchange_rate: 'num', subtotal: 'num', discount_amount: 'num', tax_amount: 'num', total_amount: 'num', amount_paid: 'num',
@@ -702,7 +707,7 @@ const T = {
     defaults: { currency_code: 'AED', exchange_rate: 1, subtotal: 0, discount_amount: 0, tax_amount: 0, total_amount: 0, amount_paid: 0, status: 'draft' },
   },
   sales_invoice_lines: {
-    title: 'Sales Invoice Lines', access: 'sales',
+    title: 'Sales Invoice Lines', access: 'sales', writers: ['service'],
     cols: {
       invoice_id: 'num', order_line_id: 'num', line_no: 'num', product_id: 'num', description: 'n', quantity: 'num', unit_id: 'num',
       unit_price: 'num', discount_pct: 'num', tax_rate_id: 'num', tax_pct: 'num', tax_amount: 'num', line_subtotal: 'num', account_id: 'num',
@@ -786,7 +791,7 @@ const T = {
     defaults: { is_active: 1, sort_order: 0 },
   },
   projects: {
-    title: 'Projects', access: 'projects',
+    title: 'Projects', access: 'projects', readers: ['service'],
     cols: {
       project_number: 't', project_name: 't', customer_id: 'num', site_location: 't', project_category_id: 'num', scope_of_work: 'n',
       project_manager_id: 'num', planned_start_date: 'd', estimated_end_date: 'd', total_working_days: 'num',
@@ -916,6 +921,82 @@ const T = {
     index: ['project_id', 'status'],
     defaults: { weight_pct: 0, billing_pct: 0, status: 'pending' },
   },
+
+  // ── Service: lift register, maintenance contracts, visits, calls ─────────
+  lifts: {
+    title: 'Lift Register', access: 'service',
+    cols: {
+      unit_code: 't', customer_id: 'num', building_name: 't', site_address: 'n', city: 't', unit_type: 't', brand: 't', model: 't',
+      serial_number: 't', controller_type: 't', drive_type: 't', capacity_kg: 'num', persons: 'num', speed_mps: 'num', stops: 'num',
+      floors_served: 't', installed_date: 'd', handover_date: 'd', warranty_end: 'd', project_id: 'num', status: 't',
+      last_service_date: 'd', notes: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['unit_code', 'customer_id', 'status'],
+    defaults: { unit_type: 'passenger', status: 'active' },
+  },
+  service_contracts: {
+    title: 'Maintenance Contracts', access: 'service',
+    cols: {
+      contract_number: 't', customer_id: 'num', contract_type: 't', start_date: 'd', end_date: 'd', visits_per_year: 'num',
+      billing_frequency: 't', contract_value: 'num', vat_pct: 'num', response_emergency_min: 'num', response_normal_hours: 'num',
+      status: 't', renewed_from_id: 'num', renewed_to_id: 'num', activated_at: 'dt', cancelled_reason: 'n', notes: 'n',
+      created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['contract_number', 'customer_id', 'status'],
+    defaults: { contract_type: 'comprehensive', visits_per_year: 12, billing_frequency: 'quarterly', contract_value: 0, vat_pct: 5, response_emergency_min: 60, response_normal_hours: 4, status: 'draft' },
+  },
+  service_contract_lifts: {
+    title: 'Maintenance Contract Lifts', access: 'service',
+    cols: { contract_id: 'num', lift_id: 'num', created_at: 'dt' },
+    index: ['contract_id', 'lift_id'],
+  },
+  service_billings: {
+    title: 'Maintenance Billing Schedule', access: 'service',
+    cols: {
+      contract_id: 'num', period_no: 'num', period_start: 'd', period_end: 'd', due_date: 'd', amount: 'num', vat_amount: 'num',
+      total_amount: 'num', status: 't', sales_invoice_id: 'num', invoice_number: 't', invoiced_at: 'dt',
+    },
+    index: ['contract_id', 'status'],
+    defaults: { status: 'scheduled' },
+  },
+  service_visits: {
+    title: 'Maintenance Visits', access: 'service',
+    cols: {
+      visit_number: 't', contract_id: 'num', lift_id: 'num', scheduled_date: 'd', month: 't', technician_id: 'num', status: 't',
+      completed_date: 'd', time_in: 't', time_out: 't', checklist_json: 'n', findings: 'n', recommendations: 'n', customer_rep: 't',
+      notes: 'n', completed_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['lift_id', 'contract_id', 'month', 'status'],
+    defaults: { status: 'scheduled' },
+  },
+  service_calls: {
+    title: 'Breakdown Calls', access: 'service',
+    cols: {
+      call_number: 't', lift_id: 'num', customer_id: 'num', contract_id: 'num', reported_at: 'dt', caller_name: 't', caller_phone: 't',
+      priority: 't', category: 't', description: 'n', passengers_trapped: 'b', lift_stopped: 'b', assigned_to: 'num', assigned_at: 'dt',
+      attended_at: 'dt', resolved_at: 'dt', closed_at: 'dt', status: 't', sla_response_min: 'num', response_min: 'num',
+      resolution_min: 'num', sla_met: 'b', root_cause: 'n', action_taken: 'n', lift_status_after: 't', coverage: 't',
+      labour_charge: 'num', parts_charge: 'num', sales_invoice_id: 'num', invoice_number: 't', customer_rep: 't', notes: 'n',
+      created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['call_number', 'lift_id', 'status', 'priority'],
+    defaults: { priority: 'normal', category: 'breakdown', passengers_trapped: 0, lift_stopped: 0, status: 'open', labour_charge: 0, parts_charge: 0 },
+  },
+  service_parts: {
+    title: 'Service Parts Used', access: 'service',
+    cols: { ref_type: 't', ref_id: 'num', product_id: 'num', description: 't', quantity: 'num', unit_price: 'num', chargeable: 'b', created_at: 'dt' },
+    index: ['ref_id', 'ref_type'],
+    defaults: { quantity: 1, unit_price: 0, chargeable: 0 },
+  },
+  lift_inspections: {
+    title: 'Lift Inspections', access: 'service',
+    cols: {
+      lift_id: 'num', inspection_date: 'd', agency: 't', inspector_name: 't', certificate_no: 't', result: 't', valid_until: 'd',
+      remarks: 'n', created_by: 'num', created_at: 'dt',
+    },
+    index: ['lift_id'],
+    defaults: { result: 'passed' },
+  },
 };
 
 export const TABLES = T;
@@ -934,6 +1015,7 @@ export const GROUPS = {
   sales: 'ERP Sales',
   logistics: 'ERP Logistics',
   projects: 'ERP Projects',
+  service: 'ERP Service',
 };
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -968,7 +1050,7 @@ export const SEED = {
       ['PROD_CODE', 'PRD'], ['WH', 'WH'], ['MOV', 'MOV'], ['ISS', 'ISS'], ['ADJ', 'ADJ'],
       ['JOURNAL_ENTRY', 'JV'], ['PAYMENT_VOUCHER', 'PV'], ['RECEIPT_VOUCHER', 'RV'], ['BANK_TXN', 'BT'], ['FIXED_ASSET', 'FA'],
       ['CUST', 'CST'], ['LEAD', 'LEAD'], ['SQ', 'SQ'], ['SO', 'SO'], ['SINV', 'INV'], ['RCPT', 'RCP'],
-      ['SHP', 'SHP'],
+      ['SHP', 'SHP'], ['LIFT', 'LFT'], ['AMC', 'AMC'], ['CALL', 'CALL'], ['PMV', 'PM'],
     ].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 5 })),
     // Projects use 4 digits, as in the server version (PROJ-0001)
     ...[['PROJ', 'PROJ'], ['PEST', 'EST'], ['PQUOT', 'PQ']].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 4 })),

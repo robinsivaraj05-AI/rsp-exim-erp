@@ -81,6 +81,16 @@ async function search({ db, query, user }) {
       .filter((x) => like(x.shipment_number, q) || like(x.bl_number, q) || like(x.container_number, q)).slice(0, 5)
       .map((x) => ({ id: x.id, type: 'shipment', title: x.shipment_number, subtitle: `Shipment · ${x.shipment_type} · ${x.status}`, link: '/logistics/shipments' })));
   }
+  if (may(user, 'SRV_LIFT')) {
+    results.push(...(await db.all('lifts'))
+      .filter((x) => [x.unit_code, x.building_name, x.serial_number].some((v) => like(v, q))).slice(0, 5)
+      .map((x) => ({ id: x.id, type: 'lift', title: `${x.unit_code} · ${x.building_name || ''}`, subtitle: `Lift · ${x.unit_type} · ${x.status}`, link: `/service/lifts?id=${x.id}` })));
+  }
+  if (may(user, 'SRV_CALL')) {
+    results.push(...(await db.all('service_calls'))
+      .filter((x) => like(x.call_number, q) || like(x.caller_name, q)).slice(0, 5)
+      .map((x) => ({ id: x.id, type: 'service_call', title: x.call_number, subtitle: `Breakdown call · ${x.priority} · ${x.status}`, link: `/service/calls?id=${x.id}` })));
+  }
   if (may(user, 'INV_PROD')) {
     const [products, cats] = await Promise.all([db.all('products'), db.all('product_categories')]);
     const catName = new Map(cats.map((c) => [c.id, c.category_name]));

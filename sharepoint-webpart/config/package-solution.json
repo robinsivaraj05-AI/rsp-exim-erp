@@ -3,7 +3,7 @@
   "solution": {
     "name": "RSP EXIM ERP",
     "id": "3917319d-7085-4e48-a9d6-c2127d5de024",
-    "version": "2.5.0.0",
+    "version": "2.6.0.0",
     "includeClientSideAssets": true,
     "skipFeatureDeployment": true,
     "developer": {
@@ -29,7 +29,7 @@
         "title": "RSP EXIM ERP web part",
         "description": "Adds the RSP EXIM ERP web part.",
         "id": "363ab871-6445-4232-b75f-5c4236e73992",
-        "version": "2.5.0.0"
+        "version": "2.6.0.0"
       }
     ]
   },

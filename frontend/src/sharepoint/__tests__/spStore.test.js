@@ -35,9 +35,15 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   const finance = mock.groups.get('ERP Finance');
   expect([...mock.lists.get('ERP Purchase Orders').roles].sort()).toEqual([3, purchase, stores, finance].sort());
   const sales = mock.groups.get('ERP Sales');
-  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance, sales, mock.groups.get('ERP Logistics'), mock.groups.get('ERP Projects')].sort());
+  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance, sales, mock.groups.get('ERP Logistics'), mock.groups.get('ERP Projects'), mock.groups.get('ERP Service')].sort());
   // Sales lists: Sales + Finance; Sales may read products but not change them
-  expect([...mock.lists.get('ERP Sales Invoices').roles].sort()).toEqual([3, sales, finance].sort());
+  const serviceGroup = mock.groups.get('ERP Service');
+  expect([...mock.lists.get('ERP Sales Invoices').roles].sort()).toEqual([3, sales, finance, serviceGroup].sort());
+  // Service lists: Service + Finance; Service adds its invoices to Sales Invoices and reads customers, products, staff
+  expect([...mock.lists.get('ERP Maintenance Contracts').roles].sort()).toEqual([3, serviceGroup, finance].sort());
+  expect(mock.lists.get('ERP Sales Invoices').roleDefs.get(serviceGroup)).toBe(1073741827);
+  for (const l of ['ERP Customers', 'ERP Products', 'ERP Staff Directory', 'ERP Projects']) expect(mock.lists.get(l).roleDefs.get(serviceGroup)).toBe(1073741826);
+  expect(mock.lists.get('ERP Employees').roles.has(serviceGroup)).toBe(false);
   const products = mock.lists.get('ERP Products');
   expect(products.roleDefs.get(sales)).toBe(1073741826);
   expect(products.roleDefs.get(purchase)).toBe(1073741827);
@@ -50,7 +56,7 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   expect(mock.lists.get('ERP Shipping Lines').fields.has('name_x')).toBe(true);
   // Project lists: Projects + Finance; Projects reads the staff directory and attendance, not employees
   const projectsGroup = mock.groups.get('ERP Projects');
-  expect([...mock.lists.get('ERP Projects').roles].sort()).toEqual([3, projectsGroup, finance].sort());
+  expect([...mock.lists.get('ERP Projects').roles].sort()).toEqual([3, projectsGroup, finance, mock.groups.get('ERP Service')].sort());
   expect(mock.lists.get('ERP Staff Directory').roleDefs.get(projectsGroup)).toBe(1073741826);
   expect(mock.lists.get('ERP Attendance').roleDefs.get(projectsGroup)).toBe(1073741826);
   expect(mock.lists.get('ERP Employees').roles.has(projectsGroup)).toBe(false);
