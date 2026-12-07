@@ -1,6 +1,6 @@
 // Maps the ERP's API paths to the in-browser handlers.
 // The table mirrors backend/src/routes/hrRoutes.js, orgChartRoutes.js,
-// purchaseRoutes.js, inventoryRoutes.js, financeRoutes.js, salesRoutes.js, logisticsRoutes.js and the master/search/auth routes the
+// purchaseRoutes.js, inventoryRoutes.js, financeRoutes.js, salesRoutes.js, logisticsRoutes.js, projectRoutes.js and the master/search/auth routes the
 // pages use, including the authorize(module, action) checks. Purchase and
 // inventory use the module codes of the menu (PUR_PO, PUR_GRN, INV_STK, …).
 import hr from './handlers/hr';
@@ -14,6 +14,7 @@ import finance from './handlers/finance';
 import fxe from './handlers/fixedExpenses';
 import sales from './handlers/sales';
 import logistics from './handlers/logistics';
+import projects from './handlers/projects';
 import { HttpError } from './core';
 
 const R = [
@@ -33,7 +34,7 @@ const R = [
   ['PATCH', '/hr/leave/:id/action', 'HR_LEAVE', 'approve', hr.actionLeaveRequest],
   ['GET', '/hr/attendance/codes', 'HR_ATT', 'view', hr.getAttendanceCodes],
   ['GET', '/hr/attendance/month-view', 'HR_ATT', 'view', hr.getAttendanceMonthView],
-  ['GET', '/hr/attendance', 'HR_ATT', 'view', hr.getAttendance],
+  ['GET', '/hr/attendance', null, null, attendanceOrAllocation],
   ['POST', '/hr/attendance', 'HR_ATT', 'create', hr.markAttendance],
   ['POST', '/hr/attendance/bulk', 'HR_ATT', 'create', hr.bulkMarkAttendance],
   ['POST', '/hr/attendance/clear-bulk', 'HR_ATT', 'create', hr.clearAttendanceBulk],
@@ -218,7 +219,7 @@ const R = [
   ['POST', '/finance/fixed-expenses/:id/mark-paid', 'FIN_FXE', 'edit', fxe.markPaid],
 
   ['GET', '/sales/dashboard', 'SALES_SO', 'view', sales.getSalesDashboard],
-  ['GET', '/sales/customers', 'SALES_CUST', 'view', sales.getCustomers],
+  ['GET', '/sales/customers', null, null, customersOrList],
   ['GET', '/sales/customers/list', null, null, customersList],
   ['POST', '/sales/customers', 'SALES_CUST', 'create', sales.createCustomer],
   ['PUT', '/sales/customers/:id', 'SALES_CUST', 'edit', sales.updateCustomer],
@@ -247,7 +248,70 @@ const R = [
   ['POST', '/logistics/shipments', 'LOG_IMP', 'create', logistics.createShipment],
   ['PATCH', '/logistics/shipments/:id/status', 'LOG_IMP', 'edit', logistics.updateShipmentStatus],
 
+  // ── Projects ──────────────────────────────────────────────────────────────
+  ['GET', '/projects/categories', 'PROJ_EST', 'view', projects.getProjectCategories],
+  ['POST', '/projects/categories', 'PROJ_EST', 'create', projects.createProjectCategory],
+  ['GET', '/projects/dashboard', 'PROJ_EST', 'view', projects.getProjectDashboard],
+  ['GET', '/projects/reports/cost', 'PROJ_RPT', 'view', projects.getCostReport],
+  ['GET', '/projects/reports/manpower', 'PROJ_RPT', 'view', projects.getManpowerReport],
+  ['GET', '/projects/reports/profitability', 'PROJ_RPT', 'view', projects.getProfitabilityReport],
+  ['GET', '/projects/quotations', 'PROJ_QUOT', 'view', projects.getQuotations],
+  ['GET', '/projects/allocations/dashboard', 'PROJ_ALLOC', 'view', projects.getAllocationDashboard],
+  ['GET', '/projects/allocations', 'PROJ_ALLOC', 'view', projects.getAllocations],
+  ['POST', '/projects/allocations', 'PROJ_ALLOC', 'create', projects.createAllocation],
+  ['PUT', '/projects/allocations/:allocId', 'PROJ_ALLOC', 'edit', projects.updateAllocation],
+  ['DELETE', '/projects/allocations/:allocId', 'PROJ_ALLOC', 'edit', projects.deleteAllocation],
+  ['GET', '/projects/expenses', 'PROJ_EXP', 'view', projects.getExpenses],
+  ['GET', '/projects', 'PROJ_EST', 'view', projects.getProjects],
+  ['POST', '/projects', 'PROJ_EST', 'create', projects.createProject],
+  ['GET', '/projects/:id', 'PROJ_EST', 'view', projects.getProjectById],
+  ['PUT', '/projects/:id', 'PROJ_EST', 'edit', projects.updateProject],
+  ['DELETE', '/projects/:id', 'PROJ_EST', 'edit', projects.deleteProject],
+  ['GET', '/projects/:id/estimation', 'PROJ_EST', 'view', projects.getEstimation],
+  ['PATCH', '/projects/:id/estimation/config', 'PROJ_EST', 'edit', projects.updateEstimationConfig],
+  ['POST', '/projects/:id/estimation/manpower', 'PROJ_EST', 'edit', projects.addManpowerItem],
+  ['PUT', '/projects/:id/estimation/manpower/:itemId', 'PROJ_EST', 'edit', projects.updateManpowerItem],
+  ['DELETE', '/projects/:id/estimation/manpower/:itemId', 'PROJ_EST', 'edit', projects.deleteManpowerItem],
+  ['POST', '/projects/:id/estimation/items', 'PROJ_EST', 'edit', projects.addLineItem],
+  ['PUT', '/projects/:id/estimation/items/:itemId', 'PROJ_EST', 'edit', projects.updateLineItem],
+  ['DELETE', '/projects/:id/estimation/items/:itemId', 'PROJ_EST', 'edit', projects.deleteLineItem],
+  ['PATCH', '/projects/:id/estimation/approve', 'PROJ_EST', 'approve', projects.approveEstimation],
+  ['GET', '/projects/:id/quotations', 'PROJ_QUOT', 'view', projects.getProjectQuotations],
+  ['POST', '/projects/:id/quotations', 'PROJ_QUOT', 'create', projects.generateQuotation],
+  ['GET', '/projects/:id/quotations/:qid', 'PROJ_QUOT', 'view', projects.getQuotationById],
+  ['PATCH', '/projects/:id/quotations/:qid/status', 'PROJ_QUOT', 'approve', projects.updateQuotationStatus],
+  ['POST', '/projects/:id/quotations/:qid/convert', 'PROJ_EXEC', 'create', projects.convertToProject],
+  ['GET', '/projects/:id/expenses', 'PROJ_EXP', 'view', projects.getExpenses],
+  ['POST', '/projects/:id/expenses', 'PROJ_EXP', 'create', projects.addExpense],
+  ['PUT', '/projects/:id/expenses/:expId', 'PROJ_EXP', 'edit', projects.updateExpense],
+  ['DELETE', '/projects/:id/expenses/:expId', 'PROJ_EXP', 'edit', projects.deleteExpense],
+  ['PATCH', '/projects/:id/expenses/:expId/verify', 'PROJ_EXP', 'approve', projects.verifyExpense],
+  ['GET', '/projects/:id/progress', 'PROJ_EXEC', 'view', projects.getProgressLogs],
+  ['POST', '/projects/:id/progress', 'PROJ_EXEC', 'create', projects.saveProgressLog],
+  ['PUT', '/projects/:id/progress/:logId', 'PROJ_EXEC', 'edit', projects.updateProgressLog],
+  ['DELETE', '/projects/:id/progress/:logId', 'PROJ_EXEC', 'edit', projects.deleteProgressLog],
+  ['GET', '/projects/:id/cost-control', 'PROJ_CTRL', 'view', projects.getCostControl],
+  ['GET', '/projects/:id/closure', 'PROJ_CLOSE', 'view', projects.getProjectClosure],
+  ['POST', '/projects/:id/closure', 'PROJ_CLOSE', 'create', projects.createOrUpdateClosure],
+  ['PATCH', '/projects/:id/close', 'PROJ_CLOSE', 'approve', projects.closeProject],
+  ['GET', '/projects/:id/invoices', 'PROJ_QUOT', 'view', projects.getProjectInvoices],
+  ['POST', '/projects/:id/invoices', 'PROJ_QUOT', 'create', projects.createProjectInvoice],
+  ['PATCH', '/projects/:id/invoices/:invId/status', 'PROJ_QUOT', 'edit', projects.updateInvoiceStatus],
+  ['DELETE', '/projects/:id/invoices/:invId', 'PROJ_QUOT', 'edit', projects.deleteProjectInvoice],
+  // Installation stages (SharePoint version only)
+  ['GET', '/projects/:id/milestones', 'PROJ_EXEC', 'view', projects.getMilestones],
+  ['POST', '/projects/:id/milestones/standard', 'PROJ_EXEC', 'create', projects.addStandardMilestones],
+  ['POST', '/projects/:id/milestones', 'PROJ_EXEC', 'create', projects.addMilestone],
+  ['PUT', '/projects/:id/milestones/:mid', 'PROJ_EXEC', 'edit', projects.updateMilestone],
+  ['PATCH', '/projects/:id/milestones/:mid/complete', 'PROJ_EXEC', 'edit', projects.completeMilestone],
+  ['POST', '/projects/:id/milestones/:mid/invoice', 'PROJ_QUOT', 'create', projects.invoiceMilestone],
+  ['DELETE', '/projects/:id/milestones/:mid', 'PROJ_EXEC', 'edit', projects.deleteMilestone],
+
+
   ['GET', '/master/departments', null, null, common.getDepartments],
+  ['GET', '/master/company', null, null, common.getCompanySettings],
+  ['PUT', '/master/company', 'SETTINGS_COMP', 'edit', common.updateCompanySettings],
+  ['GET', '/master/currencies', null, null, common.getCurrencies],
   ['GET', '/master/notifications', null, null, common.getNotifications],
   ['PATCH', '/master/notifications/mark-read', null, null, common.markNotificationsRead],
   ['PUT', '/master/notifications/mark-read', null, null, common.markNotificationsRead],
@@ -264,12 +328,50 @@ const R = [
 async function employeesOrPeople(ctx) {
   const { user, db } = ctx;
   if (canDo(user, 'HR_EMP', 'view')) return hr.getEmployees(ctx);
-  if (!['PURCHASE', 'INVENTORY'].some((m) => canDo(user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
+  if (!['PURCHASE', 'INVENTORY'].some((m) => canDo(user, m, 'view'))) {
+    if (PROJECT_MODULES.some((m) => canDo(user, m, 'view'))) return staffAsEmployees(ctx);
+    throw new HttpError(403, 'You do not have permission for this action.');
+  }
   const users = (await db.all('users', { is_active: 1 })).map((u) => ({
     id: u.sp_user_id, employee_code: u.email, full_name: `${u.first_name || ''} ${u.last_name || ''}`.trim() || u.email, designation: null,
   }));
   users.sort((a, b) => a.full_name.localeCompare(b.full_name));
   return { success: true, message: 'Success', data: users, pagination: { total: users.length, page: 1, limit: users.length, totalPages: 1 } };
+}
+
+const PROJECT_MODULES = ['PROJ_EST', 'PROJ_ALLOC', 'PROJ_EXEC'];
+
+// The project screens load customers from the full customer list; Projects
+// gets the short list (names and codes), not sales figures
+async function customersOrList(ctx) {
+  if (canDo(ctx.user, 'SALES_CUST', 'view')) return sales.getCustomers(ctx);
+  if (canDo(ctx.user, 'PROJ_EST', 'view')) return sales.getCustomersList(ctx);
+  throw new HttpError(403, 'You do not have permission for this action.');
+}
+
+// Projects pick employees from the staff directory (no salary breakdown).
+// basic_salary carries the monthly cost (daily cost × 26) so the screens'
+// hourly cost works; the allowances are 0.
+async function staffAsEmployees({ db, query }) {
+  const { search = '', status = 'active', page = 1, limit = 200 } = query;
+  let rows = await db.all('staff_directory', status === 'active' ? { is_active: 1 } : undefined);
+  if (search) rows = rows.filter((s) => [s.employee_code, s.full_name, s.designation].some((v) => v && String(v).toLowerCase().includes(String(search).toLowerCase())));
+  rows.sort((a, b) => String(a.full_name).localeCompare(String(b.full_name)));
+  const out = rows.map((s) => ({
+    id: s.employee_id, employee_code: s.employee_code, full_name: s.full_name, designation: s.designation, department_id: s.department_id,
+    is_active: s.is_active, employment_status: s.employment_status, daily_cost_rate: s.daily_cost_rate,
+    basic_salary: Math.round(Number(s.daily_cost_rate || 0) * 26 * 100) / 100, housing_allowance: 0, transport_allowance: 0, other_allowance: 0,
+  }));
+  const start = (Number(page) - 1) * Number(limit);
+  return { success: true, message: 'Success', data: out.slice(start, start + Number(limit)), pagination: { total: out.length, page: Number(page), limit: Number(limit), totalPages: Math.max(1, Math.ceil(out.length / Number(limit))) } };
+}
+
+// The allocation screen reads the day's attendance: Projects may read it
+// (names from the staff directory) without the rest of HR
+async function attendanceOrAllocation(ctx) {
+  if (canDo(ctx.user, 'HR_ATT', 'view')) return hr.getAttendance(ctx);
+  if (canDo(ctx.user, 'PROJ_ALLOC', 'view')) return projects.getAttendanceForAllocation(ctx);
+  throw new HttpError(403, 'You do not have permission for this action.');
 }
 
 // Quotation, order and shipment lines pick products: Sales and Logistics may
@@ -279,9 +381,9 @@ async function productsList(ctx) {
   return inventory.getProductsList(ctx);
 }
 
-// Shipments pick a customer (consignee): Logistics may read the customer list
+// Shipments and projects pick a customer: Logistics and Projects may read the customer list
 async function customersList(ctx) {
-  if (!['SALES_CUST', 'LOG_IMP'].some((m) => canDo(ctx.user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
+  if (!['SALES_CUST', 'LOG_IMP', 'PROJ_EST'].some((m) => canDo(ctx.user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
   return sales.getCustomersList(ctx);
 }
 

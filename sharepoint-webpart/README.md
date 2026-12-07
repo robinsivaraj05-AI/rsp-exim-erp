@@ -1,4 +1,4 @@
-# RSP EXIM ERP — SharePoint web part (version 2.4)
+# RSP EXIM ERP — SharePoint web part (version 2.5)
 
 The ERP now runs **inside SharePoint itself**. You don't need Azure, a server or a separate database:
 
@@ -9,7 +9,7 @@ The ERP now runs **inside SharePoint itself**. You don't need Azure, a server or
 | Database | SharePoint lists on your site (`ERP Employees`, `ERP Payroll Entries`, …) |
 | Files (documents, photos) | the `ERP Files` document library |
 | Sign-in | the person's Microsoft 365 / SharePoint sign-in |
-| Who can do what | SharePoint groups `ERP HR Managers`, `ERP HR Staff`, `ERP Purchase`, `ERP Stores`, `ERP Finance`, `ERP Sales` and `ERP Logistics` |
+| Who can do what | SharePoint groups `ERP HR Managers`, `ERP HR Staff`, `ERP Purchase`, `ERP Stores`, `ERP Finance`, `ERP Sales`, `ERP Logistics` and `ERP Projects` |
 
 **Modules in SharePoint so far:**
 - **HR & Payroll:** employees and profiles, org structure and org chart, attendance, leave, the harmonogram, payroll and final settlement.
@@ -18,10 +18,12 @@ The ERP now runs **inside SharePoint itself**. You don't need Azure, a server or
 - **Finance:** chart of accounts, journal entries (post and reverse), cash & bank with payment and receipt vouchers, accounts payable, fixed expenses, and financial reports (profit & loss, balance sheet, trial balance).
 - **Sales:** customers, CRM leads, quotations, sales orders, sales invoices and customer receipts (also Finance → Accounts Receivable).
 - **Logistics:** import and export shipments with B/L, container, ports, incoterms and landed cost; shipping lines; status tracking with departure and arrival dates.
+- **Projects (lift installation):** estimation (manpower, materials, equipment, markup, contingency, overhead, VAT) with approval, project quotations and revisions, activation with a locked budget, **installation stages with milestone billing**, daily manpower allocation, site expenses, daily progress logs, cost control against budget, progress invoices, closure and project reports.
+- **Company Settings** (site owners): company details, VAT, and the food and accommodation rates used in project estimation.
 
 ## 1. Install or update the app (SharePoint administrator)
 
-1. Get the package `rsp-exim-erp-sharepoint.sppkg`, version **2.4.0.0**. Build it as described below, or use the one provided.
+1. Get the package `rsp-exim-erp-sharepoint.sppkg`, version **2.5.0.0**. Build it as described below, or use the one provided.
 2. In the **SharePoint admin center**, go to **More features → Apps → Open → Upload**. Choose the file, and **replace** the existing app if asked.
    SharePoint matches apps by **file name**: give the new file exactly the same name as the one already uploaded. Otherwise it is added as a second, "not valid" copy. If that happens, delete the copy and upload again with the right name.
 3. Tick **"Enable this app and add it to all sites"**, then click **Enable app**.
@@ -40,8 +42,8 @@ Web part settings (✎):
 ## 3. First run: create the lists (site owner, once)
 
 Open the page as a **site owner**. The ERP shows **"Set up the ERP on this SharePoint site"**. Click **Set up ERP lists** and wait a few minutes. Setup creates:
-- about 80 lists named `ERP …`, plus the `ERP Files` library;
-- the groups **ERP HR Managers**, **ERP HR Staff**, **ERP Purchase**, **ERP Stores**, **ERP Finance**, **ERP Sales** and **ERP Logistics**;
+- about 95 lists named `ERP …`, plus the `ERP Files` library;
+- the groups **ERP HR Managers**, **ERP HR Staff**, **ERP Purchase**, **ERP Stores**, **ERP Finance**, **ERP Sales**, **ERP Logistics** and **ERP Projects**;
 - list permissions:
   - Normal site members and visitors **cannot** open ERP lists.
   - Payroll and salary lists are only open to **ERP HR Managers** and site owners.
@@ -49,10 +51,11 @@ Open the page as a **site owner**. The ERP shows **"Set up the ERP on this Share
   - The chart of accounts and journals are open to **ERP Finance** and **ERP HR Managers** (a paid payroll posts its journal entry). The other finance lists are only open to **ERP Finance** and site owners.
   - Sales lists are open to **ERP Sales**, **ERP Finance** and site owners. ERP Sales may read (not change) the product list, for quotation and order lines.
   - Shipment lists are open to **ERP Logistics** and site owners. ERP Logistics may read (not change) suppliers, customers and products, to name the parties and goods on a shipment.
+  - Project lists are open to **ERP Projects**, **ERP Finance** and site owners. ERP Projects may read (not change) customers, attendance and the new **ERP Staff Directory** (names, designations and daily cost rates), but not the employee list or salaries.
 
 Setup is safe to run again, and existing data is kept. After installing a newer package, open `…/YourPage.aspx#/erp-setup` as an owner and click **Update ERP lists**.
 
-> **Updating from version 2.3:** after uploading 2.4, a site owner must open the ERP page once. It shows the setup screen again, because the Logistics lists are new. Click **Set up ERP lists**: all existing data is kept, and the new lists, the **ERP Logistics** group, the five shipping lines and the shipment numbers (SHP-…) are added. Then add your logistics people to **ERP Logistics**.
+> **Updating from version 2.4:** after uploading 2.5, a site owner must open the ERP page once. It shows the setup screen again, because the Projects lists are new. Click **Set up ERP lists**: all existing data is kept, and the new lists, the **ERP Projects** group, the lift project categories, the company settings row and the project numbers (PROJ-…, EST-…, PQ-…) are added, and the staff directory is filled from the employee list. Then add your project managers and site engineers to **ERP Projects**, and set the food and accommodation rates in **Settings → Company Settings**.
 
 ## 4. Give people access
 
@@ -64,10 +67,11 @@ Go to **Site settings → People and groups** and add people to one of these gro
 | **ERP HR Staff** | Employees, org chart, attendance and leave. No payroll or salary |
 | **ERP Purchase** | Suppliers, RFQs, purchase requests and orders (including approval), goods receipts, supplier invoices and payments; products. Stock and warehouses read-only |
 | **ERP Stores** | Products, warehouses, stock movements, issue slips, goods receipts. The other purchase screens read-only |
-| **ERP Finance** | All of Finance: chart of accounts, journal entries, cash & bank, vouchers, fixed expenses, financial reports; supplier invoices and payments (Accounts Payable); sales invoices and customer receipts (Accounts Receivable). Purchase orders, receipts, suppliers, products, customers and sales orders read-only. No HR or payroll |
+| **ERP Finance** | All of Finance: chart of accounts, journal entries, cash & bank, vouchers, fixed expenses, financial reports; supplier invoices and payments (Accounts Payable); sales invoices and customer receipts (Accounts Receivable). Projects read-only. Purchase orders, receipts, suppliers, products, customers and sales orders read-only. No HR or payroll |
 | **ERP Sales** | Customers, CRM leads, quotations, sales orders, sales invoices and customer receipts. Can pick products on quotation and order lines. No purchase, stock, finance or HR |
+| **ERP Projects** | Projects: estimation, quotations, activation, installation stages, manpower allocation, expenses, progress logs, cost control, invoices (progress claims), closure, reports. Sees each employee's daily cost rate, not salaries. No HR, purchase, sales or finance |
 | **ERP Logistics** | Shipments (imports and exports), status updates and shipping lines. Can pick customers and products on a shipment. No purchase, sales, stock, finance or HR |
-| Site owners | Everything, plus setup and deleting draft documents (requests, orders, receipts, issue slips) |
+| Site owners | Everything, plus Company Settings, setup and deleting draft documents (requests, orders, receipts, issue slips) |
 
 A person can be in more than one group and gets the access of each.
 
@@ -76,9 +80,27 @@ Anyone else sees "You don't have access to the ERP yet".
 ## Good to know
 
 - **Paying a payroll period** marks it *paid* and posts a journal entry: salary expense accounts 6110–6150 debit, Accrued Salaries (2131) credit. Additional earnings are booked as other allowances so the entry balances.
-- **Search** finds employees, suppliers, products, purchase orders, customers, sales orders and shipments, each only for people who may see them. Production, Projects and Seller Management aren't migrated yet.
+- **Search** finds employees, suppliers, products, purchase orders, customers, sales orders and shipments, each only for people who may see them. Production (orders, bill of materials) and Seller Management aren't migrated yet.
 - **Supplier invoices and payments** update the invoice, order and supplier balances, as in the server version. Like the server version, they don't post journal entries or change bank balances: use a payment voucher in Cash & Bank for the bank side. Tax on supplier invoices is 0.
 - **Sales invoices and customer receipts** update invoice, order and customer balances. Like the server version, they don't post journal entries: record the cash side with a receipt voucher in Cash & Bank. Tax on sales lines uses the tax % typed on the line.
+- **Installation stages** (Project Management → Stages). Activating a project (accepting its quotation and converting it) adds the standard lift stages:
+  | Stage | Progress weight | Billing |
+  |---|---|---|
+  | Order confirmation & advance payment | 0% | 30% |
+  | Site survey, shaft & pit measurement | 5% | |
+  | Layout drawings approved by customer | 5% | |
+  | Material delivered to site | 15% | 40% |
+  | Brackets & guide rails installed | 15% | |
+  | Machine, car & counterweight installed | 20% | |
+  | Landing & car doors installed | 15% | |
+  | Controller & electrical wiring | 10% | |
+  | Testing & commissioning | 10% | 20% |
+  | Third-party inspection & certificate | 5% | |
+  | Handover to customer | 0% | 10% |
+
+  Stages can be renamed, re-weighted, added or deleted per project (escalators, modernisation…). Completing a stage moves the project's progress to the sum of the completed weights, and a completed stage with billing gets an **Invoice** button that raises the progress claim (Invoices tab). Weights and billing cannot pass 100%, and an invoiced stage keeps its billing %. Stages past their planned date show in red.
+- **Project manpower cost** uses each employee's daily cost rate = monthly gross (basic + allowances) ÷ 26, as in the server version: allocation cost = daily rate ÷ 8 × (hours + overtime × 1.5). The rate is kept in the **ERP Staff Directory** list, which the ERP updates whenever an employee is saved.
+- **Project invoices** are progress claims on the project, as in the server version; they are not posted to Accounts Receivable. Record the receipt in Cash & Bank when the customer pays.
 - **Fixed Expenses** shows employee salaries only to people who may see payroll (site owners, ERP HR Managers). For ERP Finance the salary figures show 0.
 - **"Raised by" / "Issued to" lists:** HR users see employees. Purchase and Stores users see the people who have opened the ERP, because the employee list contains salaries.
 - **Rules corrected compared with the server version:**
@@ -100,6 +122,9 @@ Anyone else sees "You don't have access to the ERP yet".
   - Editing a customer or a lead keeps the fields the form did not send.
   - Changing a shipment's status keeps the departure and arrival dates already recorded (the server cleared them). Moving to *in transit* records today as the departure date, and *arrived* records today as the arrival date, unless dates were given.
   - Shipment lines keep the unit, gross weight and volume typed on the screen.
+  - An approved project estimation cannot be changed through any screen (the server only blocked some of them).
+  - Editing a project keeps the fields the form did not send.
+  - Cost Control opens the project chosen in the project list (it sometimes showed another project).
 - Salary, compensation, expense and cost screens need payroll access, so HR Staff can't see them.
 - Lists keep working past 5,000 items: filters only use indexed columns.
 - The web part loads a script of about 3 MB the first time; after that the browser caches it.
@@ -121,6 +146,6 @@ npm run build
 
 The package is written to `sharepoint/solution/rsp-exim-erp-sharepoint.sppkg`.
 
-`npm run build:sharepoint` also writes `frontend/build-sharepoint/preview.html`. Open it in a browser to try the ERP with sample data, without SharePoint. Add `?as=staff`, `?as=purchase`, `?as=stores`, `?as=finance`, `?as=sales`, `?as=logistics` or `?as=none` to the address to see other roles.
+`npm run build:sharepoint` also writes `frontend/build-sharepoint/preview.html`. Open it in a browser to try the ERP with sample data, without SharePoint. Add `?as=staff`, `?as=purchase`, `?as=stores`, `?as=finance`, `?as=sales`, `?as=logistics`, `?as=projects` or `?as=none` to the address to see other roles.
 
-To release a change, raise `"version"` in `config/package-solution.json` (for example to `2.4.1.0`). Then build and upload the new `.sppkg`.
+To release a change, raise `"version"` in `config/package-solution.json` (for example to `2.5.1.0`). Then build and upload the new `.sppkg`.

@@ -15,6 +15,8 @@
 //   ERP Sales         → customers, CRM leads, quotations, sales orders, sales
 //                       invoices and receipts
 //   ERP Logistics     → shipments (imports and exports) and shipping lines
+//   ERP Projects      → projects: estimation, quotations, manpower, expenses,
+//                       installation stages, progress, invoices, closure
 import { GROUPS } from './schema';
 import { nowIso } from './core';
 
@@ -27,6 +29,7 @@ const INVENTORY_MODULES = ['INVENTORY', 'INV_PROD', 'INV_STK', 'INV_WHSE'];
 const FINANCE_MODULES = ['FINANCE', 'FIN_CASH', 'FIN_JV', 'FIN_AP', 'FIN_AR', 'FIN_FXE', 'FIN_COA', 'FIN_RPT'];
 const SALES_MODULES = ['SALES', 'SALES_CUST', 'SALES_CRM', 'SALES_QT', 'SALES_SO', 'SALES_INV'];
 const LOGISTICS_MODULES = ['LOGISTICS', 'LOG_IMP'];
+const PROJECT_MODULES = ['PROJ', 'PROJ_EST', 'PROJ_QUOT', 'PROJ_EXEC', 'PROJ_ALLOC', 'PROJ_EXP', 'PROJ_CTRL', 'PROJ_CLOSE', 'PROJ_RPT'];
 
 // Give the higher of two permission sets (someone in two groups gets both)
 function grant(perms, modules, level) {
@@ -40,7 +43,7 @@ export function permissionsFor({ isOwner, groups }) {
   const perms = {};
   const inGroup = (g) => groups.includes(g);
   if (isOwner) {
-    grant(perms, [...HR_MODULES, ...PURCHASE_MODULES, ...INVENTORY_MODULES, ...FINANCE_MODULES, ...SALES_MODULES, ...LOGISTICS_MODULES], ALL);
+    grant(perms, [...HR_MODULES, ...PURCHASE_MODULES, ...INVENTORY_MODULES, ...FINANCE_MODULES, ...SALES_MODULES, ...LOGISTICS_MODULES, ...PROJECT_MODULES, 'SETTINGS', 'SETTINGS_COMP'], ALL);
     return perms;
   }
   if (inGroup(GROUPS.managers)) grant(perms, HR_MODULES, ALL);
@@ -64,14 +67,17 @@ export function permissionsFor({ isOwner, groups }) {
   }
   if (inGroup(GROUPS.sales)) grant(perms, SALES_MODULES, WORK);
   if (inGroup(GROUPS.logistics)) grant(perms, LOGISTICS_MODULES, WORK);
+  if (inGroup(GROUPS.projects)) grant(perms, PROJECT_MODULES, WORK);
+  // Finance follows project budgets, costs and claims (read-only)
+  if (inGroup(GROUPS.finance)) grant(perms, PROJECT_MODULES, VIEW);
   return perms;
 }
 
 export function roleOf({ isOwner, groups }) {
   if (isOwner) return { roleCode: 'SP_OWNER', roleName: 'Site owner' };
-  const mine = [GROUPS.managers, GROUPS.staff, GROUPS.purchase, GROUPS.stores, GROUPS.finance, GROUPS.sales, GROUPS.logistics].filter((g) => groups.includes(g));
+  const mine = [GROUPS.managers, GROUPS.staff, GROUPS.purchase, GROUPS.stores, GROUPS.finance, GROUPS.sales, GROUPS.logistics, GROUPS.projects].filter((g) => groups.includes(g));
   if (!mine.length) return { roleCode: 'NONE', roleName: 'No ERP access' };
-  const code = { [GROUPS.managers]: 'HR_MANAGER', [GROUPS.staff]: 'HR_STAFF', [GROUPS.purchase]: 'PURCHASE', [GROUPS.stores]: 'STORES', [GROUPS.finance]: 'FINANCE', [GROUPS.sales]: 'SALES', [GROUPS.logistics]: 'LOGISTICS' };
+  const code = { [GROUPS.managers]: 'HR_MANAGER', [GROUPS.staff]: 'HR_STAFF', [GROUPS.purchase]: 'PURCHASE', [GROUPS.stores]: 'STORES', [GROUPS.finance]: 'FINANCE', [GROUPS.sales]: 'SALES', [GROUPS.logistics]: 'LOGISTICS', [GROUPS.projects]: 'PROJECTS' };
   return { roleCode: code[mine[0]], roleName: mine.join(', ') };
 }
 

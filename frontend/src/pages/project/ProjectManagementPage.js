@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import toast from 'react-hot-toast';
 import {
   Plus, Search, Calculator, FileSearch, Zap, Users, Receipt,
-  BarChart2, Lock, PieChart, ChevronRight, FileText
+  BarChart2, Lock, PieChart, ChevronRight, FileText, ListChecks
 } from 'lucide-react';
 import { getProjectsAPI, createProjectAPI } from '../../api/project';
 import { getCustomersAPI } from '../../api/sales';
@@ -17,6 +17,8 @@ import ProjectCostControlPage from './ProjectCostControlPage';
 import ProjectClosurePage from './ProjectClosurePage';
 import ProjectReportsPage from './ProjectReportsPage';
 import ProjectInvoicePage from './ProjectInvoicePage';
+import InstallationStagesPage from './InstallationStagesPage';
+import { useAuth } from '../../contexts/AuthContext';
 
 const G = '#15803d'; const A = '#d97706';
 const fmt = (n) => Number(n||0).toLocaleString('en-AE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -48,7 +50,12 @@ const TABS = [
   { id: 'reports',      label: 'Reports',       Icon: PieChart },
 ];
 
+// Installation stages run in the SharePoint version only
+const STAGES_TAB = { id: 'stages', label: 'Stages', Icon: ListChecks };
+
 export default function ProjectManagementPage() {
+  const { user } = useAuth();
+  const tabs = user?.isSharePoint ? [...TABS.slice(0, 3), STAGES_TAB, ...TABS.slice(3)] : TABS;
   const [projects, setProjects] = useState([]);
   const [selected, setSelected] = useState(null);
   const [activeTab, setActiveTab] = useState('manpower');
@@ -142,7 +149,7 @@ export default function ProjectManagementPage() {
 
         {/* Tab bar */}
         <div style={{ background: 'white', borderBottom: '1px solid #e2e8f0', display: 'flex', overflowX: 'auto', flexShrink: 0 }}>
-          {TABS.map(({ id, label, Icon }) => (
+          {tabs.map(({ id, label, Icon }) => (
             <button key={id} onClick={() => setActiveTab(id)}
               style={{ padding: '11px 16px', border: 'none', background: 'transparent', cursor: 'pointer', borderBottom: activeTab === id ? `3px solid ${G}` : '3px solid transparent', color: activeTab === id ? G : '#64748b', fontWeight: activeTab === id ? 700 : 500, fontSize: 13, display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', outline: 'none', flexShrink: 0 }}>
               <Icon size={14} />
@@ -181,6 +188,7 @@ export default function ProjectManagementPage() {
           <div style={{ flex: 1, overflow: 'hidden' }}>
             {activeTab === 'estimation'   && <ProjectEstimationPage   embedded={true} externalProject={selected} key={selected.id} />}
             {activeTab === 'quotation'    && <QuotationManagementPage embedded={true} externalProject={selected} key={selected.id} />}
+            {activeTab === 'stages'       && <InstallationStagesPage  embedded={true} externalProject={selected} key={selected.id} />}
             {activeTab === 'execution'    && <ProjectExecutionPage    embedded={true} externalProject={selected} key={selected.id} />}
             {activeTab === 'expenses'     && <DailyExpensePage        embedded={true} externalProject={selected} key={selected.id} />}
             {activeTab === 'invoices'     && <ProjectInvoicePage      embedded={true} externalProject={selected} key={selected.id} />}

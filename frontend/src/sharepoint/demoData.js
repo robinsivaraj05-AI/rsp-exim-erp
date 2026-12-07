@@ -5,6 +5,7 @@ import finance from './handlers/finance';
 import fxe from './handlers/fixedExpenses';
 import sales from './handlers/sales';
 import logistics from './handlers/logistics';
+import projects from './handlers/projects';
 
 export async function seedDemoData(db) {
   const people = [
@@ -38,6 +39,7 @@ export async function seedDemoData(db) {
   await seedFinanceDemo(db);
   await seedSalesDemo(db);
   await seedLogisticsDemo(db);
+  await seedProjectsDemo(db);
 }
 
 // Suppliers, products, an approved and received order, and an issue slip,
@@ -194,4 +196,58 @@ export async function seedLogisticsDemo(db) {
     incoterms: 'FOB', cargo_value: 74500, freight_cost: 5200, insurance_cost: 600, customs_duty: 3725,
   })).data;
   await call(logistics.updateShipmentStatus, { status: 'delivered', atd_date: '2026-09-04', ata_date: '2026-09-24' }, { id: done.id });
+}
+
+// An active lift installation with stages, manpower, expenses and a claim,
+// and an escalator project still in estimation
+export async function seedProjectsDemo(db) {
+  const user = { id: 1, username: 'owner@example.com' };
+  const call = (fn, body = {}, params = {}, query = {}) => fn({ db, body, params, query, user });
+  const [customer] = await db.all('customers');
+  const cats = new Map((await db.all('project_categories')).map((c) => [c.category_code, c.id]));
+  const staff = await db.all('staff_directory');
+  const p = (await call(projects.createProject, {
+    project_name: 'Marina Heights – 2 passenger lifts, 13 stops', customer_id: customer?.id, project_category_id: cats.get('LIFT_NEW'),
+    site_location: 'Dubai Marina, Tower B', planned_start_date: '2026-10-01', estimated_end_date: '2027-01-31', total_working_days: 90,
+    scope_of_work: 'Supply, installation, testing and commissioning of 2 × 1000 kg MRL passenger lifts, 1.75 m/s, 13 stops',
+    project_manager_id: staff[0]?.employee_id,
+  })).data;
+  await call(projects.addManpowerItem, { designation: 'Lift Technician', quantity: 2, working_days: 90, daily_rate: 260 }, { id: p.id });
+  await call(projects.addManpowerItem, { designation: 'Helper', quantity: 2, working_days: 90, daily_rate: 120 }, { id: p.id });
+  for (const [category_code, description, quantity, unit, unit_rate] of [
+    ['materials', 'MRL machine, controller and car package', 2, 'set', 98000], ['materials', 'Guide rails, brackets and fixings', 2, 'set', 14500],
+    ['materials', 'Landing doors (13 per lift)', 26, 'pcs', 2400], ['equipment', 'Scaffolding and chain blocks', 1, 'lot', 9000],
+    ['transportation', 'Site transport', 1, 'trip', 150],
+  ]) await call(projects.addLineItem, { category_code, description, quantity, unit, unit_rate, is_per_day: category_code === 'transportation' ? 1 : 0 }, { id: p.id });
+  await call(projects.updateEstimationConfig, { markup_type: 'markup_on_cost', markup_percentage: 18, contingency_percentage: 3, overhead_percentage: 7, apply_vat: 1, vat_percentage: 5 }, { id: p.id });
+  await call(projects.approveEstimation, { action: 'approve', notes: 'Checked against supplier quote' }, { id: p.id });
+  const q = (await call(projects.generateQuotation, { payment_terms: '30% advance, 40% on delivery, 20% on testing, 10% on handover', validity_date: '2026-10-31', discount_percentage: 2 }, { id: p.id })).data;
+  for (const action of ['review', 'approve', 'submit', 'accept']) await call(projects.updateQuotationStatus, { action }, { id: p.id, qid: q.id });
+  await call(projects.convertToProject, {}, { id: p.id, qid: q.id });
+  const stages = new Map((await db.all('project_milestones', { project_id: p.id })).map((m) => [m.stage_code, m]));
+  const planned = { ORDER: '2026-10-01', SURVEY: '2026-10-08', DRAWINGS: '2026-10-20', DELIVERY: '2026-11-20', RAILS: '2026-12-05', MACHINE: '2026-12-20', DOORS: '2027-01-05', WIRING: '2027-01-15', TESTING: '2027-01-22', INSPECTION: '2027-01-27', HANDOVER: '2027-01-31' };
+  for (const [code, date] of Object.entries(planned)) await call(projects.updateMilestone, { planned_date: date }, { id: p.id, mid: stages.get(code).id });
+  for (const [code, date] of [['ORDER', '2026-10-01'], ['SURVEY', '2026-10-07'], ['DRAWINGS', '2026-10-22'], ['DELIVERY', '2026-11-24']]) {
+    await call(projects.completeMilestone, { actual_date: date }, { id: p.id, mid: stages.get(code).id });
+  }
+  const adv = (await call(projects.invoiceMilestone, { invoice_date: '2026-10-02' }, { id: p.id, mid: stages.get('ORDER').id })).data;
+  await call(projects.updateInvoiceStatus, { status: 'paid', payment_date: '2026-10-15', payment_reference: 'TT-55120' }, { id: p.id, invId: adv.id });
+  await call(projects.invoiceMilestone, { invoice_date: '2026-11-25' }, { id: p.id, mid: stages.get('DELIVERY').id });
+  await call(projects.updateMilestone, { status: 'in_progress' }, { id: p.id, mid: stages.get('RAILS').id });
+  for (const s of staff.slice(0, 3)) {
+    await call(projects.createAllocation, { allocation_date: '2026-12-03', employee_id: s.employee_id, project_id: p.id, working_hours: 8, overtime_hours: 1 });
+  }
+  for (const [expense_date, expense_category, description, quantity, unit_rate, payment_status] of [
+    ['2026-11-26', 'transportation', 'Crane hire for machine lifting', 1, 3500, 'paid'], ['2026-12-01', 'materials', 'Anchor bolts and shims', 1, 860, 'paid'],
+    ['2026-12-03', 'food', 'Site team meals', 5, 25, 'unpaid'],
+  ]) await call(projects.addExpense, { project_id: p.id, expense_date, expense_category, description, quantity, unit_rate, payment_status, payment_method: 'cash' }, { id: p.id });
+  await call(projects.saveProgressLog, {
+    log_date: '2026-12-03', completion_percentage: 30, planned_activities: 'Rail alignment, lift 1', completed_activities: 'Brackets fixed floors 1–7, lift 1',
+    safety_observations: 'Shaft barriers in place on all landings', tomorrows_plan: 'Brackets floors 8–13',
+  }, { id: p.id });
+
+  const esc = (await call(projects.createProject, {
+    project_name: 'City Mall – 4 escalators', project_category_id: cats.get('ESC'), site_location: 'Al Qusais', total_working_days: 60, planned_start_date: '2027-02-01',
+  })).data;
+  await call(projects.addLineItem, { category_code: 'materials', description: 'Escalator 30°, 1000 mm step, 5.5 m rise', quantity: 4, unit: 'unit', unit_rate: 165000 }, { id: esc.id });
 }

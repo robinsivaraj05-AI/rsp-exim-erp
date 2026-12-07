@@ -1,6 +1,6 @@
 // Shared endpoints the pages use: departments, notifications, audit log,
 // global search and the signed-in user's profile.
-import { ok1, like, nowIso, byId, parallel } from '../core';
+import { ok1, like, nowIso, byId, parallel, num, fail } from '../core';
 
 // GET /master/departments (Style 1)
 async function getDepartments({ db }) {
@@ -101,4 +101,42 @@ async function getProfile({ user }) {
   return ok1(user);
 }
 
-export default { getDepartments, getNotifications, markNotificationsRead, getAuditLogs, search, getProfile };
+// ── Company settings (one row; the Company Settings page and Projects) ──────
+const COMPANY_FIELDS = ['company_name', 'company_name_arabic', 'trade_license_no', 'vat_registration_no', 'address_line1', 'address_line2',
+  'city', 'state', 'country', 'postal_code', 'phone', 'fax', 'email', 'website', 'default_currency', 'vat_rate', 'vat_enabled',
+  'food_rate_per_person_per_day', 'accommodation_monthly_total', 'accommodation_total_headcount'];
+const COMPANY_NUMBERS = new Set(['vat_rate', 'food_rate_per_person_per_day', 'accommodation_monthly_total', 'accommodation_total_headcount']);
+
+async function companyRow(db) {
+  return (await db.all('company_settings')).sort((a, b) => a.id - b.id)[0] || null;
+}
+
+async function getCompanySettings({ db }) {
+  return ok1((await companyRow(db)) || {});
+}
+
+async function updateCompanySettings({ db, body, user }) {
+  const patch = {};
+  for (const f of COMPANY_FIELDS) {
+    if (body[f] === undefined) continue;
+    if (COMPANY_NUMBERS.has(f)) { if (num(body[f]) < 0) fail(400, 'Rates cannot be negative'); patch[f] = num(body[f]); } else if (f === 'vat_enabled') patch[f] = body[f] && body[f] !== '0' ? 1 : 0;
+    else patch[f] = body[f] === '' ? null : body[f];
+  }
+  if (!Object.keys(patch).length) fail(400, 'No fields to update.');
+  const row = await companyRow(db);
+  if (row) await db.update('company_settings', row.id, { ...patch, updated_at: nowIso() });
+  else await db.insert('company_settings', { ...patch, updated_at: nowIso() });
+  await db.audit(user, { action: 'UPDATE', module: 'COMPANY_SETTINGS', recordId: row?.id || 1, newValues: patch });
+  return ok1(null, 'Company settings updated');
+}
+
+// Currencies for the settings page: the dirham and the currencies pegged to
+// the US dollar, with their fixed AED rates (the ERP books in AED)
+async function getCurrencies() {
+  return ok1([
+    [1, 'AED', 'UAE Dirham', 'AED', 1, 1], [2, 'USD', 'US Dollar', '$', 3.6725, 0],
+    [3, 'SAR', 'Saudi Riyal', 'SAR', 0.9793, 0], [4, 'OMR', 'Omani Rial', 'OMR', 9.5514, 0],
+  ].map(([id, currency_code, currency_name, symbol, exchange_rate, is_base_currency]) => ({ id, currency_code, currency_name, symbol, exchange_rate, is_base_currency, is_active: 1 })));
+}
+
+export default { getCompanySettings, updateCompanySettings, getCurrencies, getDepartments, getNotifications, markNotificationsRead, getAuditLogs, search, getProfile };

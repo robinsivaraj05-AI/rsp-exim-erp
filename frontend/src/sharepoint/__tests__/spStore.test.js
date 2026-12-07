@@ -35,7 +35,7 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   const finance = mock.groups.get('ERP Finance');
   expect([...mock.lists.get('ERP Purchase Orders').roles].sort()).toEqual([3, purchase, stores, finance].sort());
   const sales = mock.groups.get('ERP Sales');
-  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance, sales, mock.groups.get('ERP Logistics')].sort());
+  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance, sales, mock.groups.get('ERP Logistics'), mock.groups.get('ERP Projects')].sort());
   // Sales lists: Sales + Finance; Sales may read products but not change them
   expect([...mock.lists.get('ERP Sales Invoices').roles].sort()).toEqual([3, sales, finance].sort());
   const products = mock.lists.get('ERP Products');
@@ -48,6 +48,14 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   for (const l of ['ERP Suppliers', 'ERP Customers', 'ERP Products']) expect(mock.lists.get(l).roleDefs.get(logistics)).toBe(1073741826);
   expect(mock.lists.get('ERP Shipping Lines').items).toHaveLength(5);
   expect(mock.lists.get('ERP Shipping Lines').fields.has('name_x')).toBe(true);
+  // Project lists: Projects + Finance; Projects reads the staff directory and attendance, not employees
+  const projectsGroup = mock.groups.get('ERP Projects');
+  expect([...mock.lists.get('ERP Projects').roles].sort()).toEqual([3, projectsGroup, finance].sort());
+  expect(mock.lists.get('ERP Staff Directory').roleDefs.get(projectsGroup)).toBe(1073741826);
+  expect(mock.lists.get('ERP Attendance').roleDefs.get(projectsGroup)).toBe(1073741826);
+  expect(mock.lists.get('ERP Employees').roles.has(projectsGroup)).toBe(false);
+  expect(mock.lists.get('ERP Project Categories').items).toHaveLength(9);
+  expect(mock.lists.get('ERP Company Settings').items).toHaveLength(1);
   // Ledger: Finance + HR Managers (payroll posts journals); the rest of Finance: Finance only
   expect([...mock.lists.get('ERP Journal Entries').roles].sort()).toEqual([3, finance, managers].sort());
   expect([...mock.lists.get('ERP Bank Accounts').roles].sort()).toEqual([3, finance].sort());
@@ -185,4 +193,18 @@ test('the logistics handlers run on SharePoint lists', async () => {
   const list = (await call('GET', '/logistics/shipments')).body.data;
   expect(list[0]).toMatchObject({ shipment_number: 'SHP-00001', status: 'in_transit', total_landed_cost: 1100, shipping_line_name: lines[0].name });
   expect((await call('GET', `/logistics/shipments/${r.body.data.id}`)).body.data.items).toHaveLength(1);
+});
+
+test('the project handlers run on SharePoint lists', async () => {
+  await provision(sp, store);
+  user = await loadSharePointUser(sp);
+  const call = (method, path, opts = {}) => dispatch({ method, path, user, db, ...opts });
+  const e = (await call('POST', '/hr/employees', { body: { full_name: 'Ravi Fitter', hire_date: '2024-01-01', designation: 'Lift Technician', basic_salary: 2600 } })).body.data;
+  expect((await db.all('staff_directory'))[0]).toMatchObject({ employee_id: e.id, full_name: 'Ravi Fitter', daily_cost_rate: 100 });
+  const p = (await call('POST', '/projects', { body: { project_name: 'Tower A lifts', total_working_days: 20 } })).body.data;
+  expect(p.project_number).toBe('PROJ-0001');
+  await call('POST', `/projects/${p.id}/estimation/manpower`, { body: { designation: 'Technician', employee_id: e.id, quantity: 2, working_days: 20 } });
+  const est = (await call('GET', `/projects/${p.id}/estimation`)).body.data;
+  expect(est).toMatchObject({ total_manpower_cost: 4000, estimation_number: 'EST-0001' });
+  expect(est.manpower_items[0]).toMatchObject({ daily_rate: 100, employee_name: 'Ravi Fitter' });
 });

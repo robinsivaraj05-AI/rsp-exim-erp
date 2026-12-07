@@ -710,3 +710,179 @@ test('logistics permissions follow SharePoint groups', async () => {
   expect((await call('GET', '/logistics/shipments', { user: owner })).status).toBe(200);
   expect((await call('GET', '/sales/customers/list', { user: buyer })).status).toBe(403);
 });
+
+// ── Projects ────────────────────────────────────────────────────────────────
+const pm = buildUser({ id: 14, name: 'Peter Projects', email: 'peter@example.com', isOwner: false, groups: ['ERP Projects'] });
+const pcall = (method, path, opts = {}) => call(method, path, { user: pm, ...opts });
+
+async function projectToActive({ days = 10 } = {}) {
+  const tech = (await call('POST', '/hr/employees', { body: { full_name: 'Ravi Fitter', hire_date: '2024-01-01', designation: 'Lift Technician', basic_salary: 2000, housing_allowance: 600 } })).body.data;
+  const c = await addCustomer({ company_name: 'Marina Tower Owners' });
+  const p = (await pcall('POST', '/projects', { body: { project_name: '2 × 13-stop passenger lifts', customer_id: String(c.id), total_working_days: days, site_location: 'Dubai Marina' } })).body.data;
+  return { tech, c, p };
+}
+
+test('projects: estimation totals, markup, approval lock and quotation', async () => {
+  const { tech, p } = await projectToActive({ days: 10 });
+  expect(p.project_number).toBe('PROJ-0001');
+  // Daily cost from the staff directory: (2000 + 600) / 26 = 100
+  const m = await pcall('POST', `/projects/${p.id}/estimation/manpower`, { body: { designation: 'Technician', employee_id: tech.id, quantity: 2, working_days: 10 } });
+  expect(m.body.data.total_cost).toBe(2000);
+  await pcall('POST', `/projects/${p.id}/estimation/items`, { body: { category_code: 'materials', description: 'Guide rails', quantity: 4, unit_rate: 250 } });
+  await pcall('POST', `/projects/${p.id}/estimation/items`, { body: { category_code: 'transportation', description: 'Pickup', quantity: 1, unit_rate: 50, is_per_day: 1 } });
+  const cfg = await pcall('PATCH', `/projects/${p.id}/estimation/config`, { body: { markup_type: 'markup_on_cost', markup_percentage: 20, contingency_percentage: 5, overhead_percentage: 10, apply_vat: true, vat_percentage: 5 } });
+  // direct 2000 + 1000 + 500 = 3500; +5% +10% = 4025; +20% = 4830; VAT 241.5
+  expect(cfg.body.data).toEqual({ direct_cost: 3500, total_estimated_cost: 4025, selling_price: 4830, vat_amount: 241.5, final_quotation_amount: 5071.5 });
+  // Per-day lines follow the working days
+  await pcall('PUT', `/projects/${p.id}`, { body: { total_working_days: 12 } });
+  let est = (await pcall('GET', `/projects/${p.id}/estimation`)).body.data;
+  expect(est.total_transportation_cost).toBe(600);
+  expect((await db.get('projects', p.id)).project_name).toBe('2 × 13-stop passenger lifts');
+  expect((await pcall('POST', `/projects/${p.id}/quotations`, { body: {} })).status).toBe(400);
+  expect((await pcall('PATCH', `/projects/${p.id}/estimation/approve`, { body: { action: 'approve' } })).status).toBe(200);
+  expect((await db.get('projects', p.id)).status).toBe('quotation');
+  // An approved estimation is locked on every route
+  expect((await pcall('PATCH', `/projects/${p.id}/estimation/config`, { body: { markup_percentage: 50 } })).status).toBe(400);
+  expect((await pcall('DELETE', `/projects/${p.id}/estimation/manpower/${est.manpower_items[0].id}`)).status).toBe(400);
+  const q = await pcall('POST', `/projects/${p.id}/quotations`, { body: { discount_percentage: 10, payment_terms: '30/40/20/10' } });
+  expect(q.body.data.quotation_number).toBe('PQ-0001');
+  const detail = (await pcall('GET', `/projects/${p.id}/quotations/${q.body.data.id}`)).body.data;
+  // subtotal 4830 (with the 600 transport: 3600 direct → 4140 → 4968); discount 10%
+  est = (await pcall('GET', `/projects/${p.id}/estimation`)).body.data;
+  expect(detail.subtotal).toBe(est.selling_price);
+  expect(detail.total_amount).toBe(Math.round(est.selling_price * 0.9 * 1.05 * 100) / 100);
+  expect(detail.items.map((i) => i.category)).toEqual(['Manpower', 'materials', 'transportation']);
+  expect(detail).toMatchObject({ our_company: 'Jizoku Lifts & Escalators LLC', customer_name: 'Marina Tower Owners' });
+  expect((await pcall('GET', '/projects/quotations', { query: { project_id: p.id } })).body.data).toHaveLength(1);
+  expect((await pcall('POST', `/projects/${p.id}/quotations/${q.body.data.id}/convert`)).status).toBe(400);
+  for (const action of ['review', 'approve', 'submit', 'accept']) await pcall('PATCH', `/projects/${p.id}/quotations/${q.body.data.id}/status`, { body: { action } });
+  const conv = await pcall('POST', `/projects/${p.id}/quotations/${q.body.data.id}/convert`);
+  expect(conv.body.data.budget).toBe(detail.total_amount);
+  expect((await db.get('projects', p.id))).toMatchObject({ status: 'active', approved_budget: detail.total_amount });
+  // Activation adds the standard lift installation stages
+  const stages = (await pcall('GET', `/projects/${p.id}/milestones`)).body;
+  expect(stages.data).toHaveLength(11);
+  expect(stages.summary).toMatchObject({ total_weight: 100, total_billing: 100, stages_completed: 0 });
+  expect((await pcall('DELETE', `/projects/${p.id}`)).status).toBe(400);
+});
+
+test('projects: installation stages drive progress and milestone billing', async () => {
+  const { p } = await projectToActive();
+  await db.update('projects', p.id, { status: 'active', approved_budget: 100000, quotation_value: 100000 });
+  expect((await pcall('POST', `/projects/${p.id}/milestones/standard`)).status).toBe(201);
+  expect((await pcall('POST', `/projects/${p.id}/milestones/standard`)).status).toBe(400);
+  const stages = (await pcall('GET', `/projects/${p.id}/milestones`)).body.data;
+  const st = (code) => stages.find((m) => m.stage_code === code);
+  expect(st('DELIVERY').billing_amount).toBe(40000);
+  // Billing is only for completed stages
+  expect((await pcall('POST', `/projects/${p.id}/milestones/${st('ORDER').id}/invoice`, { body: {} })).status).toBe(400);
+  await pcall('PATCH', `/projects/${p.id}/milestones/${st('ORDER').id}/complete`, { body: { actual_date: '2026-11-01' } });
+  const inv = await pcall('POST', `/projects/${p.id}/milestones/${st('ORDER').id}/invoice`, { body: { invoice_date: '2026-11-02' } });
+  expect(inv.status).toBe(201);
+  expect(inv.body.data).toMatchObject({ invoice_number: 'INV-PROJ-0001-P1', invoice_amount: 30000, cumulative_percentage: 30 });
+  expect((await pcall('POST', `/projects/${p.id}/milestones/${st('ORDER').id}/invoice`, { body: {} })).status).toBe(400);
+  for (const code of ['SURVEY', 'DRAWINGS', 'DELIVERY']) await pcall('PATCH', `/projects/${p.id}/milestones/${st(code).id}/complete`, { body: {} });
+  expect((await db.get('projects', p.id)).completion_percentage).toBe(25);
+  // Starting a stage records its start date; reopening clears the completion
+  await pcall('PUT', `/projects/${p.id}/milestones/${st('RAILS').id}`, { body: { status: 'in_progress' } });
+  expect((await db.get('project_milestones', st('RAILS').id)).start_date).toBeTruthy();
+  await pcall('PUT', `/projects/${p.id}/milestones/${st('DRAWINGS').id}`, { body: { status: 'pending' } });
+  expect((await db.get('projects', p.id)).completion_percentage).toBe(20);
+  // Totals cannot pass 100%; an invoiced stage keeps its billing %
+  expect((await pcall('POST', `/projects/${p.id}/milestones`, { body: { stage_name: 'Extra', billing_pct: 5 } })).status).toBe(400);
+  expect((await pcall('PUT', `/projects/${p.id}/milestones/${st('ORDER').id}`, { body: { billing_pct: 25 } })).status).toBe(400);
+  expect((await pcall('DELETE', `/projects/${p.id}/milestones/${st('ORDER').id}`)).status).toBe(400);
+  // Cancelling the stage invoice frees the stage to be billed again
+  await pcall('PATCH', `/projects/${p.id}/invoices/${inv.body.data.id}/status`, { body: { status: 'cancelled' } });
+  expect((await db.get('project_milestones', st('ORDER').id)).invoice_id).toBeNull();
+  const sum = (await pcall('GET', `/projects/${p.id}/milestones`)).body.summary;
+  expect(sum).toMatchObject({ stages_completed: 3, ready_to_bill: 2, completed_weight: 20 });
+  // A manual claim cannot pass 100%
+  expect((await pcall('POST', `/projects/${p.id}/invoices`, { body: { claim_percentage: 101, invoice_date: '2026-12-01' } })).status).toBe(400);
+  const inv2 = await pcall('POST', `/projects/${p.id}/invoices`, { body: { claim_percentage: 60, invoice_date: '2026-12-01' } });
+  expect(inv2.body.data.phase_number).toBe(2);
+  const list = (await pcall('GET', `/projects/${p.id}/invoices`)).body.data;
+  expect(list.summary).toMatchObject({ total_claimed_pct: 60, remaining_pct: 40, total_raised_amount: 60000 });
+  expect(list.company.company_name).toBe('Jizoku Lifts & Escalators LLC');
+});
+
+test('projects: manpower allocation, expenses, progress, cost control and closure', async () => {
+  const { tech, p } = await projectToActive();
+  await db.update('projects', p.id, { status: 'active', approved_budget: 2000, quotation_value: 2000 });
+  // Allocation: hourly = 100 / 8 = 12.5; cost = 12.5 × (8 + 2 × 1.5) = 137.5
+  const a = await pcall('POST', '/projects/allocations', { body: { allocation_date: '2026-12-01', employee_id: tech.id, project_id: p.id, working_hours: 8, overtime_hours: 2 } });
+  expect(a.body.data).toMatchObject({ hourly_rate: 12.5, calculated_cost: 137.5 });
+  expect((await pcall('POST', '/projects/allocations', { body: { allocation_date: '2026-12-01', employee_id: tech.id, project_id: p.id } })).status).toBe(409);
+  const other = (await pcall('POST', '/projects', { body: { project_name: 'Escalator mall' } })).body.data;
+  expect((await pcall('POST', '/projects/allocations', { body: { allocation_date: '2026-12-01', employee_id: tech.id, project_id: other.id, working_hours: 15 } })).status).toBe(400);
+  const allocs = (await pcall('GET', '/projects/allocations', { query: { date: '2026-12-01' } })).body.data;
+  expect(allocs[0]).toMatchObject({ employee_name: 'Ravi Fitter', project_number: 'PROJ-0001' });
+  const dash = (await pcall('GET', '/projects/allocations/dashboard', { query: { date: '2026-12-01' } })).body.data;
+  expect(dash).toMatchObject({ total_emp: 1, alloc_count: 1, available_count: 0 });
+  await pcall('PUT', `/projects/allocations/${a.body.data.id}`, { body: { working_hours: 8, overtime_hours: 0, verification_status: 'verified' } });
+  expect((await pcall('DELETE', `/projects/allocations/${a.body.data.id}`)).status).toBe(400);
+
+  const ex = await pcall('POST', `/projects/${p.id}/expenses`, { body: { project_id: p.id, expense_date: '2026-12-01', expense_category: 'materials', quantity: 2, unit_rate: 400, invoice_number: 'INV-77', payment_status: 'paid' } });
+  expect(ex.body.data.total_amount).toBe(800);
+  expect((await pcall('POST', `/projects/${p.id}/expenses`, { body: { expense_date: '2026-12-02', expense_category: 'food', unit_rate: 10, invoice_number: 'INV-77' } })).status).toBe(409);
+  await pcall('POST', `/projects/${p.id}/expenses`, { body: { expense_date: '2026-12-02', expense_category: 'food', quantity: 3, unit_rate: 20 } });
+  expect((await pcall('PATCH', `/projects/${p.id}/expenses/${ex.body.data.id}/verify`, { body: { verification_status: 'maybe' } })).status).toBe(400);
+  await pcall('PATCH', `/projects/${p.id}/expenses/${ex.body.data.id}/verify`, { body: { verification_status: 'verified' } });
+  expect((await pcall('PUT', `/projects/${p.id}/expenses/${ex.body.data.id}`, { body: { unit_rate: 1 } })).status).toBe(400);
+  expect((await pcall('GET', '/projects/expenses', { query: { category: 'food' } })).body.data).toHaveLength(1);
+
+  await pcall('POST', `/projects/${p.id}/progress`, { body: { log_date: '2026-12-01', completion_percentage: 30, deployed_employees: [{ employee_id: tech.id, hours: 8, daily_rate: 100 }] } });
+  const again = await pcall('POST', `/projects/${p.id}/progress`, { body: { log_date: '2026-12-01', completion_percentage: 35 } });
+  expect(again.body.data.id).toBeNull();
+  expect((await pcall('GET', `/projects/${p.id}/progress`)).body.data).toHaveLength(1);
+  expect((await db.get('projects', p.id)).completion_percentage).toBe(35);
+
+  const cc = (await pcall('GET', `/projects/${p.id}/cost-control`)).body.data;
+  // 100 (8h verified) + 800 + 60 = 960 of 2000
+  expect(cc.actual).toMatchObject({ manpower: 100, material: 800, food: 60, total_cost: 960 });
+  expect(cc).toMatchObject({ approved_budget: 2000, remaining_budget: 1040, utilization_pct: 48, alert: 'ok', paid_expenses: 800, unpaid_expenses: 60 });
+  const rep = (await pcall('GET', '/projects/reports/profitability')).body.data;
+  expect(rep[0]).toMatchObject({ actual_cost: 960, actual_profit: 1040, profit_pct: 52 });
+  expect((await pcall('GET', '/projects/reports/manpower')).body.data[0]).toMatchObject({ full_name: 'Ravi Fitter', total_hours: 8, working_days: 1 });
+
+  expect((await pcall('PATCH', `/projects/${p.id}/close`)).status).toBe(400);
+  await pcall('POST', `/projects/${p.id}/closure`, { body: { lessons_learned: 'Order rails earlier', actual_end_date: '2026-12-20' } });
+  expect((await pcall('PATCH', `/projects/${p.id}/close`)).status).toBe(200);
+  expect((await pcall('GET', `/projects/${p.id}/closure`)).body.data).toMatchObject({ status: 'approved', total_project_cost: 960, actual_profit: 1040 });
+  expect((await db.get('projects', p.id)).status).toBe('completed');
+  const pd = (await pcall('GET', '/projects/dashboard')).body.data;
+  expect(pd.counts).toMatchObject({ total_projects: 2, completed_count: 1, estimation_count: 1 });
+  // Deleting a project in estimation removes its estimation too
+  await pcall('DELETE', `/projects/${other.id}`);
+  expect(await db.all('project_estimations', { project_id: other.id })).toHaveLength(0);
+});
+
+test('projects permissions and the staff directory', async () => {
+  const { tech } = await projectToActive();
+  expect(pm.roleCode).toBe('PROJECTS');
+  // Projects sees names and daily cost, never salaries or the employee list
+  const emps = (await pcall('GET', '/hr/employees')).body.data;
+  expect(emps[0]).toMatchObject({ id: tech.id, full_name: 'Ravi Fitter', daily_cost_rate: 100, housing_allowance: 0 });
+  expect(emps[0].iban).toBeUndefined();
+  expect((await pcall('GET', `/hr/employees/${tech.id}`)).status).toBe(403);
+  expect((await pcall('GET', '/hr/payroll')).status).toBe(403);
+  // A salary change reaches the directory
+  await call('PUT', `/hr/employees/${tech.id}`, { body: { basic_salary: 2600, housing_allowance: 0 } });
+  expect((await db.one('staff_directory', { employee_id: tech.id })).daily_cost_rate).toBe(100);
+  await call('PUT', `/hr/employees/${tech.id}`, { body: { basic_salary: 5200 } });
+  expect((await db.one('staff_directory', { employee_id: tech.id })).daily_cost_rate).toBe(200);
+  // Attendance of a day for allocation, customers for the project form
+  expect((await pcall('GET', '/hr/attendance', { query: { date: '2026-12-01' } })).status).toBe(200);
+  expect((await pcall('GET', '/sales/customers')).body.data[0]).toEqual(expect.objectContaining({ company_name: 'Marina Tower Owners' }));
+  expect((await pcall('GET', '/sales/customers')).body.data[0].total_ordered).toBeUndefined();
+  expect((await pcall('GET', '/sales/orders')).status).toBe(403);
+  // Finance follows projects read-only; other groups cannot open them
+  expect((await call('GET', '/projects', { user: fin })).status).toBe(200);
+  expect((await call('POST', '/projects', { user: fin, body: { project_name: 'X' } })).status).toBe(403);
+  for (const u of [seller, buyer, shipper, staff]) expect((await call('GET', '/projects', { user: u })).status).toBe(403);
+  // Company settings: everyone reads, only site owners change
+  expect((await pcall('GET', '/master/company')).body.data.company_name).toBe('Jizoku Lifts & Escalators LLC');
+  expect((await pcall('PUT', '/master/company', { body: { food_rate_per_person_per_day: 15 } })).status).toBe(403);
+  expect((await call('PUT', '/master/company', { user: owner, body: { food_rate_per_person_per_day: 15 } })).status).toBe(200);
+  expect((await pcall('GET', '/master/company')).body.data.food_rate_per_person_per_day).toBe(15);
+});

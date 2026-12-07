@@ -1,5 +1,6 @@
 // Shared helpers for the in-browser API handlers: responses, errors, dates,
 // and a few database conveniences on top of the active store.
+import { syncStaff } from './staffDirectory';
 
 // ── Responses (same shapes as backend/src/utils/helpers.js) ─────────────────
 export class HttpError extends Error {
@@ -88,8 +89,16 @@ export function makeDb(store) {
       return (await store.select(t, where))[0] || null;
     },
     get: (t, id) => store.get(t, id),
-    insert: (t, row) => store.insert(t, row),
-    update: (t, id, patch) => store.update(t, id, patch),
+    async insert(t, row) {
+      const r = await store.insert(t, row);
+      if (t === 'employees') await syncStaff(store, r);
+      return r;
+    },
+    async update(t, id, patch) {
+      const r = await store.update(t, id, patch);
+      if (t === 'employees') await syncStaff(store, await store.get(t, id));
+      return r;
+    },
     remove: (t, id) => store.remove(t, id),
     async removeWhere(t, where) {
       const rows = await store.select(t, where);

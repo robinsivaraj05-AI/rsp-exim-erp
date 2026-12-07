@@ -28,9 +28,12 @@
 //   sales   – ERP Sales + ERP Finance (Finance works sales invoices and
 //             receipts as Accounts Receivable)
 //   logistics – ERP Logistics only (shipments and shipping lines)
+//   projects  – ERP Projects + ERP Finance (projects, estimations, quotations,
+//               manpower, expenses, installation stages, invoices)
 // `readers` adds groups that may read a list but not change it (Sales reads
 // products for quotation and order lines; Logistics reads suppliers,
-// customers and products for shipments).
+// customers and products for shipments; Projects reads customers, the staff
+// directory and attendance).
 // ============================================================
 
 export const LIST_PREFIX = 'ERP ';
@@ -117,8 +120,20 @@ const T = {
     index: ['employee_id', 'status'],
     defaults: { status: 'pending' },
   },
+  // Names, designations and daily cost rates of employees, without the
+  // salary breakdown. The ERP keeps it in step with the employee list; it is
+  // what Projects uses for manpower costing.
+  staff_directory: {
+    title: 'Staff Directory', access: 'hr', readers: ['projects'],
+    cols: {
+      employee_id: 'num', employee_code: 't', full_name: 't', designation: 't', department_id: 'num',
+      is_active: 'b', employment_status: 't', daily_cost_rate: 'num', updated_at: 'dt',
+    },
+    index: ['employee_id', 'is_active'],
+    defaults: { is_active: 1, daily_cost_rate: 0 },
+  },
   attendance: {
-    title: 'Attendance', access: 'hr',
+    title: 'Attendance', access: 'hr', readers: ['projects'],
     // `month` (YYYY-MM) is extra: it lets the month view load one indexed slice
     cols: { employee_id: 'num', attendance_date: 'd', month: 't', check_in: 't', check_out: 't', status: 't', overtime_hrs: 'num', notes: 't', leave_request_id: 'num' },
     index: ['employee_id', 'month', 'leave_request_id'],
@@ -616,7 +631,7 @@ const T = {
 
   // ── Sales (access: sales) ────────────────────────────────────────────────
   customers: {
-    title: 'Customers', access: 'sales', readers: ['logistics'],
+    title: 'Customers', access: 'sales', readers: ['logistics', 'projects'],
     cols: {
       customer_code: 't', company_name: 't', contact_person: 't', email: 't', phone: 't', mobile: 't', website: 't',
       address_line1: 't', address_line2: 't', city: 't', state_province: 't', postal_code: 't', country_code: 't', tax_id: 't',
@@ -710,6 +725,18 @@ const T = {
     index: ['payment_id', 'invoice_id'],
   },
 
+  // ── Company settings (one row) ───────────────────────────────────────────
+  company_settings: {
+    title: 'Company Settings', access: 'common',
+    cols: {
+      company_name: 't', company_name_arabic: 't', trade_license_no: 't', vat_registration_no: 't', address_line1: 't',
+      address_line2: 't', city: 't', state: 't', country: 't', postal_code: 't', phone: 't', fax: 't', email: 't', website: 't',
+      logo_path: 't', default_currency: 't', vat_rate: 'num', vat_enabled: 'b', food_rate_per_person_per_day: 'num',
+      accommodation_monthly_total: 'num', accommodation_total_headcount: 'num', updated_at: 'dt',
+    },
+    defaults: { default_currency: 'AED', vat_rate: 5, vat_enabled: 1, food_rate_per_person_per_day: 0, accommodation_monthly_total: 0, accommodation_total_headcount: 0 },
+  },
+
   // ── Logistics (access: logistics) ────────────────────────────────────────
   shipping_lines: {
     title: 'Shipping Lines', access: 'logistics',
@@ -750,6 +777,145 @@ const T = {
     },
     index: ['shipment_id'],
   },
+
+  // ── Projects (access: projects) ──────────────────────────────────────────
+  project_categories: {
+    title: 'Project Categories', access: 'projects',
+    cols: { category_name: 't', category_code: 't', description: 'n', is_active: 'b', sort_order: 'num', created_at: 'dt' },
+    index: ['category_code', 'is_active'],
+    defaults: { is_active: 1, sort_order: 0 },
+  },
+  projects: {
+    title: 'Projects', access: 'projects',
+    cols: {
+      project_number: 't', project_name: 't', customer_id: 'num', site_location: 't', project_category_id: 'num', scope_of_work: 'n',
+      project_manager_id: 'num', planned_start_date: 'd', estimated_end_date: 'd', total_working_days: 'num',
+      working_hours_per_day: 'num', holidays_non_working: 'num', project_description: 'n', project_exclusions: 'n', status: 't',
+      accepted_quotation_id: 'num', approved_budget: 'num', quotation_value: 'num', actual_start_date: 'd', actual_end_date: 'd',
+      completion_percentage: 'num', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['project_number', 'status', 'customer_id'],
+    defaults: { total_working_days: 0, working_hours_per_day: 8, holidays_non_working: 0, status: 'estimation', approved_budget: 0, quotation_value: 0, completion_percentage: 0 },
+  },
+  project_estimations: {
+    title: 'Project Estimations', access: 'projects',
+    cols: {
+      project_id: 'num', estimation_number: 't', markup_type: 't', markup_percentage: 'num', contingency_percentage: 'num',
+      overhead_percentage: 'num', vat_percentage: 'num', apply_vat: 'b', total_manpower_cost: 'num', total_transportation_cost: 'num',
+      total_food_cost: 'num', total_accommodation_cost: 'num', total_material_cost: 'num', total_equipment_cost: 'num',
+      total_other_cost: 'num', direct_cost: 'num', contingency_amount: 'num', overhead_amount: 'num', total_estimated_cost: 'num',
+      profit_amount: 'num', selling_price: 'num', vat_amount: 'num', final_quotation_amount: 'num', status: 't', reviewed_by: 'num',
+      approved_by: 'num', review_notes: 'n', version: 'num', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['project_id', 'status'],
+    defaults: {
+      markup_type: 'markup_on_cost', markup_percentage: 0, contingency_percentage: 0, overhead_percentage: 0, vat_percentage: 5, apply_vat: 0,
+      total_manpower_cost: 0, total_transportation_cost: 0, total_food_cost: 0, total_accommodation_cost: 0, total_material_cost: 0,
+      total_equipment_cost: 0, total_other_cost: 0, direct_cost: 0, contingency_amount: 0, overhead_amount: 0, total_estimated_cost: 0,
+      profit_amount: 0, selling_price: 0, vat_amount: 0, final_quotation_amount: 0, status: 'draft', version: 1,
+    },
+  },
+  estimation_manpower_items: {
+    title: 'Estimation Manpower', access: 'projects',
+    cols: {
+      estimation_id: 'num', designation: 't', employee_id: 'num', quantity: 'num', working_days: 'num', hours_per_day: 'num',
+      daily_rate: 'num', hourly_rate: 'num', total_cost: 'num', notes: 'n', sort_order: 'num', created_at: 'dt',
+    },
+    index: ['estimation_id'],
+    defaults: { quantity: 1, working_days: 0, hours_per_day: 8, daily_rate: 0, hourly_rate: 0, total_cost: 0, sort_order: 0 },
+  },
+  estimation_line_items: {
+    title: 'Estimation Items', access: 'projects',
+    cols: {
+      estimation_id: 'num', category_code: 't', sub_category: 't', description: 'n', quantity: 'num', unit: 't', unit_rate: 'num',
+      is_per_day: 'b', total_cost: 'num', notes: 'n', sort_order: 'num', created_at: 'dt',
+    },
+    index: ['estimation_id'],
+    defaults: { quantity: 1, unit_rate: 0, is_per_day: 0, total_cost: 0, sort_order: 0 },
+  },
+  project_quotations: {
+    title: 'Project Quotations', access: 'projects',
+    cols: {
+      project_id: 'num', estimation_id: 'num', quotation_number: 't', quotation_date: 'd', validity_date: 'd', payment_terms: 'n',
+      customer_id: 'num', subtotal: 'num', discount_amount: 'num', discount_percentage: 'num', taxable_amount: 'num', vat_amount: 'num',
+      total_amount: 'num', scope_of_work: 'n', exclusions: 'n', terms_conditions: 'n', authorized_by: 't', notes: 'n', status: 't',
+      reviewed_by: 'num', approved_by: 'num', submitted_at: 'dt', customer_response_at: 'dt', rejection_reason: 'n',
+      revision_number: 'num', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['project_id', 'status'],
+    defaults: { subtotal: 0, discount_amount: 0, discount_percentage: 0, taxable_amount: 0, vat_amount: 0, total_amount: 0, status: 'draft', revision_number: 1 },
+  },
+  project_quotation_items: {
+    title: 'Project Quotation Items', access: 'projects',
+    cols: { quotation_id: 'num', category: 't', description: 'n', quantity: 'num', unit: 't', unit_rate: 'num', amount: 'num', sort_order: 'num', created_at: 'dt' },
+    index: ['quotation_id'],
+    defaults: { quantity: 1, unit_rate: 0, amount: 0, sort_order: 0 },
+  },
+  employee_project_allocations: {
+    title: 'Project Manpower Allocations', access: 'projects',
+    cols: {
+      allocation_date: 'd', employee_id: 'num', project_id: 'num', working_hours: 'num', overtime_hours: 'num', hourly_rate: 'num',
+      calculated_cost: 'num', supervisor_remarks: 'n', verification_status: 't', verified_by: 'num', verified_at: 'dt',
+      created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['allocation_date', 'employee_id', 'project_id'],
+    defaults: { working_hours: 8, overtime_hours: 0, hourly_rate: 0, calculated_cost: 0, verification_status: 'pending' },
+  },
+  project_expenses: {
+    title: 'Project Expenses', access: 'projects',
+    cols: {
+      expense_date: 'd', project_id: 'num', expense_category: 't', description: 'n', quantity: 'num', unit_rate: 'num',
+      total_amount: 'num', supplier_name: 't', invoice_number: 't', payment_method: 't', payment_status: 't', receipt_path: 't',
+      submitted_by: 'num', verified_by: 'num', verification_status: 't', notes: 'n', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['project_id', 'expense_date', 'invoice_number'],
+    defaults: { quantity: 1, unit_rate: 0, total_amount: 0, payment_method: 'cash', payment_status: 'unpaid', verification_status: 'pending' },
+  },
+  project_progress_logs: {
+    title: 'Project Progress Logs', access: 'projects',
+    cols: {
+      log_date: 'd', project_id: 'num', planned_activities: 'n', completed_activities: 'n', completion_percentage: 'num',
+      manpower_deployed: 'num', deployed_employees_json: 'n', daily_labour_cost: 'num', delays: 'n', delay_reasons: 'n',
+      material_shortages: 'n', site_issues: 'n', safety_observations: 'n', tomorrows_plan: 'n', supervisor_comments: 'n',
+      verification_status: 't', verified_by: 'num', submitted_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['project_id', 'log_date'],
+    defaults: { completion_percentage: 0, manpower_deployed: 0, daily_labour_cost: 0, verification_status: 'pending' },
+  },
+  project_closures: {
+    title: 'Project Closures', access: 'projects',
+    cols: {
+      project_id: 'num', closure_date: 'd', actual_start_date: 'd', actual_end_date: 'd', planned_duration_days: 'num',
+      actual_duration_days: 'num', total_manpower_cost: 'num', total_expenses: 'num', total_project_cost: 'num', revenue: 'num',
+      actual_profit: 'num', profit_percentage: 'num', original_estimated_cost: 'num', approved_quotation_value: 'num',
+      cost_variance: 'num', lessons_learned: 'n', additional_notes: 'n', status: 't', prepared_by: 'num', approved_by: 'num',
+      created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['project_id'],
+    defaults: { status: 'draft' },
+  },
+  project_invoices: {
+    title: 'Project Invoices', access: 'projects',
+    cols: {
+      project_id: 'num', invoice_number: 't', phase_number: 'num', claim_percentage: 'num', cumulative_percentage: 'num',
+      base_amount: 'num', invoice_amount: 'num', invoice_date: 'd', due_date: 'd', status: 't', payment_date: 'd',
+      payment_reference: 't', milestone_id: 'num', notes: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['project_id', 'status'],
+    defaults: { status: 'draft' },
+  },
+  // Installation stages (lift and escalator standard), with progress weight
+  // and the share of the contract billed when the stage is complete
+  project_milestones: {
+    title: 'Project Installation Stages', access: 'projects',
+    cols: {
+      project_id: 'num', seq_no: 'num', stage_code: 't', stage_name: 't', weight_pct: 'num', billing_pct: 'num',
+      planned_date: 'd', start_date: 'd', actual_date: 'd', status: 't', invoice_id: 'num', notes: 'n',
+      completed_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['project_id', 'status'],
+    defaults: { weight_pct: 0, billing_pct: 0, status: 'pending' },
+  },
 };
 
 export const TABLES = T;
@@ -767,6 +933,7 @@ export const GROUPS = {
   finance: 'ERP Finance',
   sales: 'ERP Sales',
   logistics: 'ERP Logistics',
+  projects: 'ERP Projects',
 };
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -803,7 +970,20 @@ export const SEED = {
       ['CUST', 'CST'], ['LEAD', 'LEAD'], ['SQ', 'SQ'], ['SO', 'SO'], ['SINV', 'INV'], ['RCPT', 'RCP'],
       ['SHP', 'SHP'],
     ].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 5 })),
+    // Projects use 4 digits, as in the server version (PROJ-0001)
+    ...[['PROJ', 'PROJ'], ['PEST', 'EST'], ['PQUOT', 'PQ']].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 4 })),
   ],
+
+  company_settings: [{
+    company_name: 'Jizoku Lifts & Escalators LLC', country: 'UAE', default_currency: 'AED', vat_rate: 5, vat_enabled: 1,
+    food_rate_per_person_per_day: 0, accommodation_monthly_total: 0, accommodation_total_headcount: 0,
+  }],
+
+  project_categories: [
+    ['LIFT_NEW', 'New Lift Installation'], ['LIFT_GOODS', 'Goods / Freight Lift'], ['ESC', 'Escalator / Travelator'],
+    ['MOD', 'Modernisation'], ['DUMB', 'Dumbwaiter / Service Lift'], ['PLAT', 'Platform / Home Lift'],
+    ['REPAIR', 'Major Repair'], ['MAINT', 'Maintenance Services'], ['OTHER', 'Other Services'],
+  ].map(([category_code, category_name], i) => ({ category_code, category_name, is_active: 1, sort_order: i + 1 })),
 
   shipping_lines: [
     ['MSC', 'MSC Mediterranean Shipping'], ['MAERSK', 'Maersk Line'], ['CMA', 'CMA CGM Group'],
