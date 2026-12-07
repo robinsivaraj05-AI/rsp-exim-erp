@@ -136,6 +136,7 @@ async function main() {
     sales: { id: 8, name: 'Samir Sales', email: 'sales@example.com', isOwner: false, groups: ['ERP Sales'] },
     logistics: { id: 9, name: 'Layla Logistics', email: 'logistics@example.com', isOwner: false, groups: ['ERP Logistics'] },
     projects: { id: 10, name: 'Peter Projects', email: 'projects@example.com', isOwner: false, groups: ['ERP Projects'] },
+    production: { id: 12, name: 'Pavel Production', email: 'production@example.com', isOwner: false, groups: ['ERP Production'] },
     service: { id: 11, name: 'Sami Service', email: 'service@example.com', isOwner: false, groups: ['ERP Service'] },
     none:  { id: 3, name: 'Guest User', email: 'guest@example.com', isOwner: false, groups: [] }
   };

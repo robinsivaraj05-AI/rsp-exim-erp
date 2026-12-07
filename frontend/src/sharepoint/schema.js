@@ -32,13 +32,16 @@
 //               manpower, expenses, installation stages, invoices)
 //   service   – ERP Service + ERP Finance (lift register, maintenance
 //               contracts, visits, breakdown calls, inspections)
+//   production – ERP Production + ERP Stores + ERP Finance (bills of
+//               materials, production orders and their materials)
 // `writers` adds groups that may also change a list of another level (ERP
-// Service raises contract and call invoices into the sales invoices).
+// Service raises contract and call invoices into the sales invoices; ERP
+// Production takes materials out of stock and puts finished goods in).
 // `readers` adds groups that may read a list but not change it (Sales reads
 // products for quotation and order lines; Logistics reads suppliers,
 // customers and products for shipments; Projects reads customers, the staff
 // directory and attendance; Service reads customers, products, projects and
-// the staff directory).
+// the staff directory; Production reads products and warehouses).
 // ============================================================
 
 export const LIST_PREFIX = 'ERP ';
@@ -445,7 +448,7 @@ const T = {
     defaults: { is_active: 1 },
   },
   products: {
-    title: 'Products', access: 'supply', readers: ['sales', 'logistics', 'service'],
+    title: 'Products', access: 'supply', readers: ['sales', 'logistics', 'service', 'production'],
     cols: {
       product_code: 't', product_name: 't', description: 'n', category_id: 'num', unit_id: 'num', barcode: 't', hs_code: 't',
       product_type: 't', cost_price: 'num', selling_price: 'num', currency_code: 't', track_inventory: 'b',
@@ -460,7 +463,7 @@ const T = {
     },
   },
   warehouses: {
-    title: 'Warehouses', access: 'supply',
+    title: 'Warehouses', access: 'supply', readers: ['production'],
     cols: {
       warehouse_code: 't', warehouse_name: 't', warehouse_type: 't', address: 'n', city: 't', country_code: 't',
       manager_id: 'num', is_active: 'b', notes: 'n', created_at: 'dt',
@@ -469,13 +472,13 @@ const T = {
     defaults: { warehouse_type: 'main', is_active: 1 },
   },
   stock_balances: {
-    title: 'Stock Balances', access: 'supply',
+    title: 'Stock Balances', access: 'supply', writers: ['production'],
     cols: { product_id: 'num', warehouse_id: 'num', location_id: 'num', quantity: 'num', reserved_qty: 'num', avg_cost: 'num', last_movement: 'dt' },
     index: ['product_id', 'warehouse_id'],
     defaults: { quantity: 0, reserved_qty: 0, avg_cost: 0 },
   },
   stock_movements: {
-    title: 'Stock Movements', access: 'supply',
+    title: 'Stock Movements', access: 'supply', writers: ['production'],
     cols: {
       movement_number: 't', movement_date: 'dt', movement_type: 't', product_id: 'num', from_warehouse_id: 'num', to_warehouse_id: 'num',
       from_location_id: 'num', to_location_id: 'num', quantity: 'num', unit_cost: 'num', batch_number: 't', expiry_date: 'd',
@@ -923,6 +926,39 @@ const T = {
   },
 
   // ── Service: lift register, maintenance contracts, visits, calls ─────────
+  // ── Production (workshop) ────────────────────────────────────────────────
+  bill_of_materials: {
+    title: 'Bills of Materials', access: 'production',
+    cols: {
+      bom_number: 't', product_id: 'num', bom_version: 't', quantity: 'num', unit_id: 'num', status: 't', notes: 'n',
+      created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['bom_number', 'product_id', 'status'],
+    defaults: { bom_version: '1.0', quantity: 1, status: 'active' },
+  },
+  bom_lines: {
+    title: 'BOM Lines', access: 'production',
+    cols: { bom_id: 'num', line_no: 'num', component_id: 'num', quantity: 'num', unit_id: 'num', scrap_pct: 'num', notes: 'n' },
+    index: ['bom_id'],
+    defaults: { line_no: 1, scrap_pct: 0 },
+  },
+  production_orders: {
+    title: 'Production Orders', access: 'production',
+    cols: {
+      order_number: 't', order_date: 'd', planned_start: 'd', planned_end: 'd', actual_start: 'd', actual_end: 'd', product_id: 'num',
+      bom_id: 'num', planned_qty: 'num', produced_qty: 'num', rejected_qty: 'num', warehouse_id: 'num', status: 't',
+      total_material_cost: 'num', total_labour_cost: 'num', total_overhead_cost: 'num', total_cost: 'num', unit_cost: 'num',
+      sales_order_id: 'num', project_ref: 't', notes: 'n', created_by: 'num', created_at: 'dt', updated_at: 'dt',
+    },
+    index: ['order_number', 'product_id', 'status'],
+    defaults: { produced_qty: 0, rejected_qty: 0, status: 'draft', total_material_cost: 0, total_labour_cost: 0, total_overhead_cost: 0, total_cost: 0 },
+  },
+  production_material_issues: {
+    title: 'Production Materials', access: 'production',
+    cols: { production_id: 'num', product_id: 'num', bom_line_id: 'num', planned_qty: 'num', issued_qty: 'num', returned_qty: 'num', unit_cost: 'num', issue_date: 'd' },
+    index: ['production_id'],
+    defaults: { issued_qty: 0, returned_qty: 0, unit_cost: 0 },
+  },
   lifts: {
     title: 'Lift Register', access: 'service',
     cols: {
@@ -1016,6 +1052,7 @@ export const GROUPS = {
   logistics: 'ERP Logistics',
   projects: 'ERP Projects',
   service: 'ERP Service',
+  production: 'ERP Production',
 };
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -1050,7 +1087,7 @@ export const SEED = {
       ['PROD_CODE', 'PRD'], ['WH', 'WH'], ['MOV', 'MOV'], ['ISS', 'ISS'], ['ADJ', 'ADJ'],
       ['JOURNAL_ENTRY', 'JV'], ['PAYMENT_VOUCHER', 'PV'], ['RECEIPT_VOUCHER', 'RV'], ['BANK_TXN', 'BT'], ['FIXED_ASSET', 'FA'],
       ['CUST', 'CST'], ['LEAD', 'LEAD'], ['SQ', 'SQ'], ['SO', 'SO'], ['SINV', 'INV'], ['RCPT', 'RCP'],
-      ['SHP', 'SHP'], ['LIFT', 'LFT'], ['AMC', 'AMC'], ['CALL', 'CALL'], ['PMV', 'PM'],
+      ['SHP', 'SHP'], ['LIFT', 'LFT'], ['AMC', 'AMC'], ['CALL', 'CALL'], ['PMV', 'PM'], ['BOM', 'BOM'], ['MFG', 'MFG'],
     ].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 5 })),
     // Projects use 4 digits, as in the server version (PROJ-0001)
     ...[['PROJ', 'PROJ'], ['PEST', 'EST'], ['PQUOT', 'PQ']].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 4 })),

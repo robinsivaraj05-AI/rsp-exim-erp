@@ -7,6 +7,8 @@ import sales from './handlers/sales';
 import logistics from './handlers/logistics';
 import projects from './handlers/projects';
 import service, { addMonths } from './handlers/service';
+import production from './handlers/production';
+import { addMovement } from './handlers/stock';
 import { today, addDays } from './core';
 
 export async function seedDemoData(db) {
@@ -42,6 +44,7 @@ export async function seedDemoData(db) {
   await seedSalesDemo(db);
   await seedLogisticsDemo(db);
   await seedProjectsDemo(db);
+  await seedProductionDemo(db);
   await seedServiceDemo(db);
 }
 
@@ -323,4 +326,41 @@ export async function seedServiceDemo(db) {
   for (const [lift_id, inspection_date, certificate_no] of [[ab1, addMonths(now, -3), 'DM-LFT-24-8812'], [ab2, addDays(addMonths(now, -12), 20), 'DM-LFT-24-8813'], [esc, addMonths(now, -14), 'SHJ-ESC-23-1190']]) {
     await call(service.createInspection, { lift_id, inspection_date, agency: 'Third-party inspection body', inspector_name: 'Eng. K. Rahman', certificate_no, result: 'passed' });
   }
+}
+
+// The workshop: raw steel and fittings in stock, BOMs for rail brackets, car
+// frames and landing door sets, and orders completed, in progress, released
+// (short of door sheet) and draft
+export async function seedProductionDemo(db) {
+  const user = { id: 1, username: 'owner@example.com' };
+  const call = (fn, body = {}, params = {}) => fn({ db, body, params, query: {}, user });
+  const cats = await db.all('product_categories');
+  const cat = (code) => cats.find((c) => c.category_code === code)?.id || null;
+  const wh = (await db.all('warehouses')).sort((a, b) => a.id - b.id)[0];
+  const p = {};
+  for (const [key, product_name, code, cost_price, product_type, stock] of [
+    ['plate', 'Steel plate 10 mm (kg)', 'RAW', 4.2, 'raw_material', 1200], ['channel', 'Steel channel 100×50 (m)', 'RAW', 38, 'raw_material', 120],
+    ['bolt', 'Anchor bolt M16 × 120', 'RAW', 2.6, 'raw_material', 600], ['sheet', 'Hairline stainless sheet 1.5 mm (m²)', 'RAW', 165, 'raw_material', 20],
+    ['hanger', 'Door hanger & roller set', 'SPARE', 210, 'raw_material', 30], ['paint', 'Primer paint (L)', 'RAW', 18, 'raw_material', 80],
+    ['bracket', 'Rail bracket, fabricated', 'FG', 0, 'finished_good', 0], ['frame', 'Car frame (sling) 1000 kg', 'FG', 0, 'finished_good', 0],
+    ['door', 'Landing door set 900 mm, stainless', 'FG', 0, 'finished_good', 0],
+  ]) {
+    p[key] = (await call(inventory.createProduct, { product_name, category_id: cat(code), cost_price, product_type })).data;
+    if (stock) await addMovement(db, user, { movement_type: 'opening', product_id: p[key].id, to_warehouse_id: wh.id, quantity: stock, unit_cost: cost_price, notes: 'Opening stock' });
+  }
+  const bom = async (product, quantity, lines, extra = {}) => (await call(production.createBOM, { product_id: p[product].id, quantity, ...extra, lines: lines.map(([k, q, scrap_pct = 0]) => ({ component_id: p[k].id, quantity: q, scrap_pct })) })).data;
+  await bom('bracket', 10, [['plate', 32, 8], ['bolt', 20], ['paint', 1.5]], { notes: 'Two-piece bracket with 2 anchor bolts' });
+  await bom('frame', 1, [['channel', 14, 5], ['plate', 60, 8], ['bolt', 16], ['paint', 4]]);
+  await bom('door', 1, [['sheet', 4.2, 5], ['hanger', 1], ['plate', 18, 8], ['paint', 1]]);
+  const order = async (product, planned_qty, extra) => (await call(production.createProductionOrder, { product_id: p[product].id, planned_qty, warehouse_id: wh.id, ...extra })).data;
+  const status = (o, body) => call(production.updateProductionStatus, body, { id: o.id });
+  const b1 = await order('bracket', 120, { planned_start: '2026-11-10', planned_end: '2026-11-20', project_ref: 'Marina Heights – rails' });
+  await status(b1, { status: 'in_progress', actual_start: '2026-11-11' });
+  await status(b1, { status: 'completed', produced_qty: 118, rejected_qty: 2, total_labour_cost: 2400, total_overhead_cost: 300, actual_end: '2026-11-19' });
+  const f1 = await order('frame', 2, { planned_start: '2026-12-01', planned_end: '2026-12-12', project_ref: 'Marina Heights – lifts 1 & 2' });
+  await status(f1, { status: 'released' });
+  await status(f1, { status: 'in_progress', actual_start: '2026-12-02' });
+  const d1 = await order('door', 13, { planned_start: '2026-12-15', planned_end: '2027-01-05', project_ref: 'Marina Heights – lift 1 landings' });
+  await status(d1, { status: 'released' });
+  await order('bracket', 60, { planned_start: '2027-01-10', planned_end: '2027-01-15', notes: 'City Mall escalators' });
 }

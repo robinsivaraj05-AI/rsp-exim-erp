@@ -16,6 +16,7 @@ import sales from './handlers/sales';
 import logistics from './handlers/logistics';
 import projects from './handlers/projects';
 import service from './handlers/service';
+import production from './handlers/production';
 import { HttpError } from './core';
 
 const R = [
@@ -308,6 +309,18 @@ const R = [
   ['POST', '/projects/:id/milestones/:mid/invoice', 'PROJ_QUOT', 'create', projects.invoiceMilestone],
   ['DELETE', '/projects/:id/milestones/:mid', 'PROJ_EXEC', 'edit', projects.deleteMilestone],
 
+  ['GET', '/production/dashboard', 'PROD_ORD', 'view', production.getProductionDashboard],
+  ['GET', '/production/warehouses', 'PRODUCTION', 'view', production.getWarehousesList],
+  ['GET', '/production/bom', 'PROD_BOM', 'view', production.getBOMs],
+  ['GET', '/production/bom/:id', 'PROD_BOM', 'view', production.getBOMById],
+  ['POST', '/production/bom', 'PROD_BOM', 'create', production.createBOM],
+  ['PATCH', '/production/bom/:id/status', 'PROD_BOM', 'edit', production.updateBOMStatus],
+  ['GET', '/production/orders', 'PROD_ORD', 'view', production.getProductionOrders],
+  ['POST', '/production/orders', 'PROD_ORD', 'create', production.createProductionOrder],
+  ['GET', '/production/orders/:id', 'PROD_ORD', 'view', production.getProductionOrderById],
+  ['PUT', '/production/orders/:id', 'PROD_ORD', 'edit', production.updateProductionOrder],
+  ['PATCH', '/production/orders/:id/status', 'PROD_ORD', 'edit', production.updateProductionStatus],
+
   // Lift service (SharePoint version only)
   ['GET', '/service/dashboard', 'SERVICE', 'view', service.getServiceDashboard],
   ['GET', '/service/technicians', 'SERVICE', 'view', service.getTechnicians],
@@ -411,10 +424,10 @@ async function attendanceOrAllocation(ctx) {
   throw new HttpError(403, 'You do not have permission for this action.');
 }
 
-// Quotation, order and shipment lines pick products: Sales and Logistics may
-// read the product list without the rest of Inventory
+// Quotation, order, shipment and BOM lines pick products: Sales, Logistics and
+// Production may read the product list without the rest of Inventory
 async function productsList(ctx) {
-  if (!['INV_PROD', 'SALES_QT', 'SALES_SO', 'LOG_IMP'].some((m) => canDo(ctx.user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
+  if (!['INV_PROD', 'SALES_QT', 'SALES_SO', 'LOG_IMP', 'PROD_BOM', 'PROD_ORD'].some((m) => canDo(ctx.user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
   return inventory.getProductsList(ctx);
 }
 

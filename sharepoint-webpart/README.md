@@ -1,4 +1,4 @@
-# RSP EXIM ERP — SharePoint web part (version 2.6)
+# RSP EXIM ERP — SharePoint web part (version 2.7)
 
 The ERP now runs **inside SharePoint itself**. You don't need Azure, a server or a separate database:
 
@@ -9,7 +9,7 @@ The ERP now runs **inside SharePoint itself**. You don't need Azure, a server or
 | Database | SharePoint lists on your site (`ERP Employees`, `ERP Payroll Entries`, …) |
 | Files (documents, photos) | the `ERP Files` document library |
 | Sign-in | the person's Microsoft 365 / SharePoint sign-in |
-| Who can do what | SharePoint groups `ERP HR Managers`, `ERP HR Staff`, `ERP Purchase`, `ERP Stores`, `ERP Finance`, `ERP Sales`, `ERP Logistics`, `ERP Projects` and `ERP Service` |
+| Who can do what | SharePoint groups `ERP HR Managers`, `ERP HR Staff`, `ERP Purchase`, `ERP Stores`, `ERP Finance`, `ERP Sales`, `ERP Logistics`, `ERP Projects`, `ERP Service` and `ERP Production` |
 
 **Modules in SharePoint so far:**
 - **HR & Payroll:** employees and profiles, org structure and org chart, attendance, leave, the harmonogram, payroll and final settlement.
@@ -19,12 +19,13 @@ The ERP now runs **inside SharePoint itself**. You don't need Azure, a server or
 - **Sales:** customers, CRM leads, quotations, sales orders, sales invoices and customer receipts (also Finance → Accounts Receivable).
 - **Logistics:** import and export shipments with B/L, container, ports, incoterms and landed cost; shipping lines; status tracking with departure and arrival dates.
 - **Projects (lift installation):** estimation (manpower, materials, equipment, markup, contingency, overhead, VAT) with approval, project quotations and revisions, activation with a locked budget, **installation stages with milestone billing**, daily manpower allocation, site expenses, daily progress logs, cost control against budget, progress invoices, closure and project reports.
+- **Production (workshop):** bills of materials with versions, scrap and cost per unit; production orders that issue their materials from stock when started and put the finished items into stock at their real cost when completed.
 - **Lift Service (after-sales):** lift register, maintenance contracts (AMC) with automatic visit and billing schedules, preventive maintenance visits with the standard lift / escalator checklist, breakdown calls with response-time targets, parts used and chargeable invoices, third-party inspections and certificate expiry, and a service dashboard.
 - **Company Settings** (site owners): company details, VAT, and the food and accommodation rates used in project estimation.
 
 ## 1. Install or update the app (SharePoint administrator)
 
-1. Get the package `rsp-exim-erp-sharepoint.sppkg`, version **2.6.0.0**. Build it as described below, or use the one provided.
+1. Get the package `rsp-exim-erp-sharepoint.sppkg`, version **2.7.0.0**. Build it as described below, or use the one provided.
 2. In the **SharePoint admin center**, go to **More features → Apps → Open → Upload**. Choose the file, and **replace** the existing app if asked.
    SharePoint matches apps by **file name**: give the new file exactly the same name as the one already uploaded. Otherwise it is added as a second, "not valid" copy. If that happens, delete the copy and upload again with the right name.
 3. Tick **"Enable this app and add it to all sites"**, then click **Enable app**.
@@ -43,8 +44,8 @@ Web part settings (✎):
 ## 3. First run: create the lists (site owner, once)
 
 Open the page as a **site owner**. The ERP shows **"Set up the ERP on this SharePoint site"**. Click **Set up ERP lists** and wait a few minutes. Setup creates:
-- about 105 lists named `ERP …`, plus the `ERP Files` library;
-- the groups **ERP HR Managers**, **ERP HR Staff**, **ERP Purchase**, **ERP Stores**, **ERP Finance**, **ERP Sales**, **ERP Logistics**, **ERP Projects** and **ERP Service**;
+- about 110 lists named `ERP …`, plus the `ERP Files` library;
+- the groups **ERP HR Managers**, **ERP HR Staff**, **ERP Purchase**, **ERP Stores**, **ERP Finance**, **ERP Sales**, **ERP Logistics**, **ERP Projects**, **ERP Service** and **ERP Production**;
 - list permissions:
   - Normal site members and visitors **cannot** open ERP lists.
   - Payroll and salary lists are only open to **ERP HR Managers** and site owners.
@@ -56,6 +57,9 @@ Open the page as a **site owner**. The ERP shows **"Set up the ERP on this Share
 
 Setup is safe to run again, and existing data is kept. After installing a newer package, open `…/YourPage.aspx#/erp-setup` as an owner and click **Update ERP lists**.
   - Service lists are open to **ERP Service**, **ERP Finance** and site owners. ERP Service may read (not change) customers, products, projects and the staff directory, and may add invoices to **ERP Sales Invoices** and their lines (for contract periods and chargeable calls).
+  - Production lists are open to **ERP Production**, **ERP Stores**, **ERP Finance** and site owners. ERP Production may read (not change) products and warehouses, and records its material issues and finished goods in **ERP Stock Movements** and **ERP Stock Balances**.
+
+> **Updating from version 2.6:** after uploading 2.7, a site owner must open the ERP page once and click **Set up ERP lists** again, because the Production lists are new. All existing data is kept. Setup adds the production lists, the **ERP Production** group, its access to the stock lists, and the numbers BOM-… and MFG-…. Then add your workshop supervisors to **ERP Production**.
 
 > **Updating from version 2.5:** after uploading 2.6, a site owner must open the ERP page once and click **Set up ERP lists** again, because the Service lists are new. All existing data is kept. Setup adds the service lists, the **ERP Service** group, its access to Sales Invoices, and the numbers LFT-…, AMC-…, CALL-… and PM-…. Then add your service engineers, technicians and call-centre staff to **ERP Service**, and enter your lifts in **Lift Service → Lift Register**.
 
@@ -70,10 +74,11 @@ Go to **Site settings → People and groups** and add people to one of these gro
 | **ERP HR Managers** | All of HR, including payroll, salary, expenses and final settlement |
 | **ERP HR Staff** | Employees, org chart, attendance and leave. No payroll or salary |
 | **ERP Purchase** | Suppliers, RFQs, purchase requests and orders (including approval), goods receipts, supplier invoices and payments; products. Stock and warehouses read-only |
-| **ERP Stores** | Products, warehouses, stock movements, issue slips, goods receipts. The other purchase screens read-only |
-| **ERP Finance** | All of Finance: chart of accounts, journal entries, cash & bank, vouchers, fixed expenses, financial reports; supplier invoices and payments (Accounts Payable); sales invoices and customer receipts (Accounts Receivable). Projects and Lift Service read-only; may raise the invoices for maintenance contract periods and chargeable calls. Purchase orders, receipts, suppliers, products, customers and sales orders read-only. No HR or payroll |
+| **ERP Stores** | Products, warehouses, stock movements, issue slips, goods receipts. The other purchase screens and Production read-only |
+| **ERP Finance** | All of Finance: chart of accounts, journal entries, cash & bank, vouchers, fixed expenses, financial reports; supplier invoices and payments (Accounts Payable); sales invoices and customer receipts (Accounts Receivable). Projects, Production and Lift Service read-only; may raise the invoices for maintenance contract periods and chargeable calls. Purchase orders, receipts, suppliers, products, customers and sales orders read-only. No HR or payroll |
 | **ERP Sales** | Customers, CRM leads, quotations, sales orders, sales invoices and customer receipts. Can pick products on quotation and order lines. No purchase, stock, finance or HR |
 | **ERP Projects** | Projects: estimation, quotations, activation, installation stages, manpower allocation, expenses, progress logs, cost control, invoices (progress claims), closure, reports. Sees each employee's daily cost rate, not salaries. No HR, purchase, sales or finance |
+| **ERP Production** | Bills of materials and production orders: start (issues materials from stock), complete (finished goods into stock), cancel. Picks products and warehouses. No purchase, stock, sales, finance or HR screens |
 | **ERP Service** | Lift register, maintenance contracts (create, activate, renew, cancel), maintenance visits and checklists, breakdown calls, inspections, and raising invoices for contract periods and chargeable calls. Picks customers, products and technicians (names only). No HR, purchase, stock, finance or sales screens |
 | **ERP Logistics** | Shipments (imports and exports), status updates and shipping lines. Can pick customers and products on a shipment. No purchase, sales, stock, finance or HR |
 | Site owners | Everything, plus Company Settings, setup and deleting draft documents (requests, orders, receipts, issue slips) |
@@ -85,7 +90,7 @@ Anyone else sees "You don't have access to the ERP yet".
 ## Good to know
 
 - **Paying a payroll period** marks it *paid* and posts a journal entry: salary expense accounts 6110–6150 debit, Accrued Salaries (2131) credit. Additional earnings are booked as other allowances so the entry balances.
-- **Search** finds employees, suppliers, products, purchase orders, customers, sales orders, shipments, lifts and breakdown calls, each only for people who may see them. Production (orders, bill of materials) and Seller Management aren't migrated yet.
+- **Search** finds employees, suppliers, products, purchase orders, customers, sales orders, shipments, production orders, lifts and breakdown calls, each only for people who may see them. Seller Management and Asset Management aren't migrated yet.
 - **Supplier invoices and payments** update the invoice, order and supplier balances, as in the server version. Like the server version, they don't post journal entries or change bank balances: use a payment voucher in Cash & Bank for the bank side. Tax on supplier invoices is 0.
 - **Sales invoices and customer receipts** update invoice, order and customer balances. Like the server version, they don't post journal entries: record the cash side with a receipt voucher in Cash & Bank. Tax on sales lines uses the tax % typed on the line.
 - **Installation stages** (Project Management → Stages). Activating a project (accepting its quotation and converting it) adds the standard lift stages:
@@ -104,6 +109,12 @@ Anyone else sees "You don't have access to the ERP yet".
   | Handover to customer | 0% | 10% |
 
   Stages can be renamed, re-weighted, added or deleted per project (escalators, modernisation…). Completing a stage moves the project's progress to the sum of the completed weights, and a completed stage with billing gets an **Invoice** button that raises the progress claim (Invoices tab). Weights and billing cannot pass 100%, and an invoiced stage keeps its billing %. Stages past their planned date show in red.
+- **Production** (menu **Production → Production Orders / Bill of Materials**):
+  - A **BOM** says what one batch of a product is made of: the output quantity (for example 10 rail brackets), and each component with its quantity and scrap %. Its cost per unit uses the components' cost prices. A product can have several versions; new BOMs are active, and an old version can be made obsolete.
+  - A **production order** picks the product, the quantity, the warehouse and (optionally) a BOM; with none chosen it uses the latest active version. The materials needed (scrap included) are listed with the stock available; any shortage shows in red.
+  - Status moves forward: draft → released → in progress → completed, or cancelled. **In progress** takes the materials out of the warehouse at their average cost; it is refused when there isn't enough stock. **Completed** asks for the good and rejected quantities, the finish date and any labour and overhead, and puts the good quantity into the warehouse at cost = (materials + labour + overhead) ÷ good quantity. **Cancelling** an order in progress puts its materials back.
+  - Every material issue and finished-goods receipt shows in **Stock Movements** with the order number.
+  - **Rules corrected compared with the server version:** the server only changed the order's status: it never took materials out of stock or put finished goods in, "Use default BOM" picked nothing, and any status could follow any other.
 - **Lift Service** (menu **Lift Service**, SharePoint version only):
   - **Lift Register:** every lift and escalator with its customer, building, specification, handover date and warranty (12 months from handover unless another date is typed). Each lift shows its cover (contract, warranty or none), certificate status, last service and open calls, and its full history.
   - **Maintenance Contracts:** comprehensive (parts included) or non-comprehensive (labour only), visits per year, contract value, VAT, billing frequency (monthly, quarterly, half-yearly or yearly, in advance) and response times. **Activate** schedules the maintenance visits for every lift (12 a year = monthly) and the billing periods (the value split evenly). A lift can only be under one active contract at a time. **Renew** drafts next year's contract with the same lifts and an optional price increase. **Cancel** cancels the future visits and billing. Contracts within 60 days of their end show on the dashboard.

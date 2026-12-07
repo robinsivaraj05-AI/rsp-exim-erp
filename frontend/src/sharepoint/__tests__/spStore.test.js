@@ -35,7 +35,7 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   const finance = mock.groups.get('ERP Finance');
   expect([...mock.lists.get('ERP Purchase Orders').roles].sort()).toEqual([3, purchase, stores, finance].sort());
   const sales = mock.groups.get('ERP Sales');
-  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance, sales, mock.groups.get('ERP Logistics'), mock.groups.get('ERP Projects'), mock.groups.get('ERP Service')].sort());
+  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance, sales, mock.groups.get('ERP Logistics'), mock.groups.get('ERP Projects'), mock.groups.get('ERP Service'), mock.groups.get('ERP Production')].sort());
   // Sales lists: Sales + Finance; Sales may read products but not change them
   const serviceGroup = mock.groups.get('ERP Service');
   expect([...mock.lists.get('ERP Sales Invoices').roles].sort()).toEqual([3, sales, finance, serviceGroup].sort());
@@ -44,6 +44,12 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   expect(mock.lists.get('ERP Sales Invoices').roleDefs.get(serviceGroup)).toBe(1073741827);
   for (const l of ['ERP Customers', 'ERP Products', 'ERP Staff Directory', 'ERP Projects']) expect(mock.lists.get(l).roleDefs.get(serviceGroup)).toBe(1073741826);
   expect(mock.lists.get('ERP Employees').roles.has(serviceGroup)).toBe(false);
+  // Production lists: Production + Stores + Finance; Production moves stock and reads products and warehouses
+  const productionGroup = mock.groups.get('ERP Production');
+  expect([...mock.lists.get('ERP Production Orders').roles].sort()).toEqual([3, productionGroup, stores, finance].sort());
+  for (const l of ['ERP Stock Movements', 'ERP Stock Balances']) expect(mock.lists.get(l).roleDefs.get(productionGroup)).toBe(1073741827);
+  for (const l of ['ERP Products', 'ERP Warehouses']) expect(mock.lists.get(l).roleDefs.get(productionGroup)).toBe(1073741826);
+  expect(mock.lists.get('ERP Purchase Orders').roles.has(productionGroup)).toBe(false);
   const products = mock.lists.get('ERP Products');
   expect(products.roleDefs.get(sales)).toBe(1073741826);
   expect(products.roleDefs.get(purchase)).toBe(1073741827);

@@ -17,6 +17,8 @@
 //   ERP Logistics     → shipments (imports and exports) and shipping lines
 //   ERP Projects      → projects: estimation, quotations, manpower, expenses,
 //                       installation stages, progress, invoices, closure
+//   ERP Production    → bills of materials and production orders (issuing
+//                       materials and receiving finished goods)
 //   ERP Service       → lift register, maintenance contracts (AMC), visits,
 //                       breakdown calls, inspections; raising their invoices
 import { GROUPS } from './schema';
@@ -31,6 +33,7 @@ const INVENTORY_MODULES = ['INVENTORY', 'INV_PROD', 'INV_STK', 'INV_WHSE'];
 const FINANCE_MODULES = ['FINANCE', 'FIN_CASH', 'FIN_JV', 'FIN_AP', 'FIN_AR', 'FIN_FXE', 'FIN_COA', 'FIN_RPT'];
 const SALES_MODULES = ['SALES', 'SALES_CUST', 'SALES_CRM', 'SALES_QT', 'SALES_SO', 'SALES_INV'];
 const LOGISTICS_MODULES = ['LOGISTICS', 'LOG_IMP'];
+const PRODUCTION_MODULES = ['PRODUCTION', 'PROD_ORD', 'PROD_BOM'];
 const SERVICE_MODULES = ['SERVICE', 'SRV_LIFT', 'SRV_AMC', 'SRV_PM', 'SRV_CALL', 'SRV_INSP', 'SRV_BILL'];
 const PROJECT_MODULES = ['PROJ', 'PROJ_EST', 'PROJ_QUOT', 'PROJ_EXEC', 'PROJ_ALLOC', 'PROJ_EXP', 'PROJ_CTRL', 'PROJ_CLOSE', 'PROJ_RPT'];
 
@@ -46,7 +49,7 @@ export function permissionsFor({ isOwner, groups }) {
   const perms = {};
   const inGroup = (g) => groups.includes(g);
   if (isOwner) {
-    grant(perms, [...HR_MODULES, ...PURCHASE_MODULES, ...INVENTORY_MODULES, ...FINANCE_MODULES, ...SALES_MODULES, ...LOGISTICS_MODULES, ...PROJECT_MODULES, ...SERVICE_MODULES, 'SETTINGS', 'SETTINGS_COMP'], ALL);
+    grant(perms, [...HR_MODULES, ...PURCHASE_MODULES, ...INVENTORY_MODULES, ...FINANCE_MODULES, ...SALES_MODULES, ...LOGISTICS_MODULES, ...PROJECT_MODULES, ...SERVICE_MODULES, ...PRODUCTION_MODULES, 'SETTINGS', 'SETTINGS_COMP'], ALL);
     return perms;
   }
   if (inGroup(GROUPS.managers)) grant(perms, HR_MODULES, ALL);
@@ -74,6 +77,9 @@ export function permissionsFor({ isOwner, groups }) {
   // Finance follows project budgets, costs and claims (read-only)
   if (inGroup(GROUPS.finance)) grant(perms, PROJECT_MODULES, VIEW);
   if (inGroup(GROUPS.service)) grant(perms, SERVICE_MODULES, WORK);
+  if (inGroup(GROUPS.production)) grant(perms, PRODUCTION_MODULES, WORK);
+  // Stores and Finance follow production orders and BOMs (read-only)
+  if (inGroup(GROUPS.stores) || inGroup(GROUPS.finance)) grant(perms, PRODUCTION_MODULES, VIEW);
   // Finance sees service contracts and calls, and may raise their invoices
   if (inGroup(GROUPS.finance)) {
     grant(perms, SERVICE_MODULES, VIEW);
@@ -84,9 +90,9 @@ export function permissionsFor({ isOwner, groups }) {
 
 export function roleOf({ isOwner, groups }) {
   if (isOwner) return { roleCode: 'SP_OWNER', roleName: 'Site owner' };
-  const mine = [GROUPS.managers, GROUPS.staff, GROUPS.purchase, GROUPS.stores, GROUPS.finance, GROUPS.sales, GROUPS.logistics, GROUPS.projects, GROUPS.service].filter((g) => groups.includes(g));
+  const mine = [GROUPS.managers, GROUPS.staff, GROUPS.purchase, GROUPS.stores, GROUPS.finance, GROUPS.sales, GROUPS.logistics, GROUPS.projects, GROUPS.service, GROUPS.production].filter((g) => groups.includes(g));
   if (!mine.length) return { roleCode: 'NONE', roleName: 'No ERP access' };
-  const code = { [GROUPS.managers]: 'HR_MANAGER', [GROUPS.staff]: 'HR_STAFF', [GROUPS.purchase]: 'PURCHASE', [GROUPS.stores]: 'STORES', [GROUPS.finance]: 'FINANCE', [GROUPS.sales]: 'SALES', [GROUPS.logistics]: 'LOGISTICS', [GROUPS.projects]: 'PROJECTS', [GROUPS.service]: 'SERVICE' };
+  const code = { [GROUPS.managers]: 'HR_MANAGER', [GROUPS.staff]: 'HR_STAFF', [GROUPS.purchase]: 'PURCHASE', [GROUPS.stores]: 'STORES', [GROUPS.finance]: 'FINANCE', [GROUPS.sales]: 'SALES', [GROUPS.logistics]: 'LOGISTICS', [GROUPS.projects]: 'PROJECTS', [GROUPS.service]: 'SERVICE', [GROUPS.production]: 'PRODUCTION' };
   return { roleCode: code[mine[0]], roleName: mine.join(', ') };
 }
 

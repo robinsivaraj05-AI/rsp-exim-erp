@@ -195,7 +195,7 @@ test('permissions follow SharePoint groups', async () => {
   expect((await call('GET', '/hr/employees', { user: staff })).status).toBe(200);
   const nobody = buildUser({ id: 9, name: 'Guest', email: 'g@example.com', isOwner: false, groups: [] });
   expect((await call('GET', '/hr/employees', { user: nobody })).status).toBe(403);
-  expect((await call('GET', '/production/orders')).status).toBe(404);
+  expect((await call('GET', '/sellers')).status).toBe(404);
 });
 
 test('axios adapter returns the same shapes as the Node API', async () => {
@@ -1005,4 +1005,88 @@ test('preview demo data loads, service included', async () => {
   expect(dash.calls.trapped_open).toBe(1);
   expect(dash.certificates.expiring).toBe(1);
   expect((await vcall('GET', '/service/contracts')).body.data.map((c) => c.status).sort()).toEqual(['active', 'draft', 'expired']);
+  const orders = (await mcall('GET', '/production/orders')).body.data;
+  expect(orders.map((o) => o.status).sort()).toEqual(['completed', 'draft', 'in_progress', 'released']);
+  expect(orders.find((o) => o.status === 'completed')).toMatchObject({ produced_qty: 118 });
+  const released = orders.find((o) => o.status === 'released');
+  expect((await mcall('GET', `/production/orders/${released.id}`)).body.data.materials.some((m) => m.short)).toBe(true);
+});
+
+// ── Production ───────────────────────────────────────────────────────────────
+const maker = buildUser({ id: 16, name: 'Pavel Production', email: 'pavel@example.com', isOwner: false, groups: ['ERP Production'] });
+const mcall = (method, path, opts = {}) => call(method, path, { user: maker, ...opts });
+
+async function workshop() {
+  const prod = async (product_name, cost_price) => (await call('POST', '/inventory/products', { user: owner, body: { product_name, cost_price } })).body.data;
+  const plate = await prod('Steel plate 10 mm (kg)', 4);
+  const bolt = await prod('Anchor bolt M16', 2.5);
+  const bracket = await prod('Rail bracket (fabricated)', 0);
+  const [wh] = (await db.all('warehouses')).sort((a, b) => a.id - b.id);
+  for (const [p, q, c] of [[plate, 100, 4], [bolt, 50, 2.5]]) {
+    await call('POST', '/inventory/movements', { user: owner, body: { movement_type: 'opening', product_id: p.id, to_warehouse_id: wh.id, quantity: q, unit_cost: c } });
+  }
+  return { plate, bolt, bracket, wh };
+}
+const qtyOf = async (productId, whId) => (await db.all('stock_balances', { product_id: productId, warehouse_id: whId }))[0]?.quantity ?? 0;
+
+test('production: BOM, order with default BOM, issuing materials and receiving finished goods', async () => {
+  const { plate, bolt, bracket, wh } = await workshop();
+  expect(maker.roleCode).toBe('PRODUCTION');
+  expect((await mcall('GET', '/inventory/products/list')).status).toBe(200);
+  expect((await mcall('POST', '/production/bom', { body: { product_id: bracket.id, lines: [{ component_id: bracket.id, quantity: 1 }] } })).status).toBe(400);
+  // 2 brackets need 5 kg plate (+10% scrap) and 4 bolts
+  const bom = await mcall('POST', '/production/bom', { body: { product_id: bracket.id, quantity: 2, lines: [{ component_id: plate.id, quantity: 5, scrap_pct: 10 }, { component_id: bolt.id, quantity: 4 }] } });
+  expect(bom.status).toBe(201);
+  expect((await mcall('POST', '/production/bom', { body: { product_id: bracket.id, lines: [{ component_id: plate.id, quantity: 1 }] } })).status).toBe(400); // same version
+  const boms = (await mcall('GET', '/production/bom')).body.data;
+  expect(boms[0]).toMatchObject({ bom_number: 'BOM-00001', status: 'active', component_count: 2, unit_cost: 16 }); // (5.5×4 + 4×2.5) ÷ 2
+  // Order of 10 with no BOM chosen picks the active one: 27.5 kg plate, 20 bolts
+  const o = await mcall('POST', '/production/orders', { body: { product_id: bracket.id, planned_qty: 10, planned_start: '2026-12-01' } });
+  expect(o.body.data).toMatchObject({ order_number: 'MFG-00001', bom_id: bom.body.data.id });
+  let d = (await mcall('GET', `/production/orders/${o.body.data.id}`)).body.data;
+  expect(d).toMatchObject({ status: 'draft', warehouse_id: wh.id });
+  expect(d.materials.map((m) => [m.product_id, m.planned_qty, m.available_qty])).toEqual([[plate.id, 27.5, 100], [bolt.id, 20, 50]]);
+  // Forward only; starting issues the materials
+  expect((await mcall('PATCH', `/production/orders/${o.body.data.id}/status`, { body: { status: 'bogus' } })).status).toBe(400);
+  expect((await mcall('PATCH', `/production/orders/${o.body.data.id}/status`, { body: { status: 'released' } })).status).toBe(200);
+  expect((await mcall('PATCH', `/production/orders/${o.body.data.id}/status`, { body: { status: 'in_progress', actual_start: '2026-12-02' } })).status).toBe(200);
+  expect(await qtyOf(plate.id, wh.id)).toBe(72.5);
+  expect(await qtyOf(bolt.id, wh.id)).toBe(30);
+  expect((await mcall('PATCH', `/production/orders/${o.body.data.id}/status`, { body: { status: 'draft' } })).status).toBe(400);
+  expect((await mcall('PUT', `/production/orders/${o.body.data.id}`, { body: { planned_qty: 5 } })).status).toBe(400);
+  // Complete 9 good + 1 rejected, with labour: cost 110 + 50 materials + 40 labour = 200 → 22.2222 each
+  expect((await mcall('PATCH', `/production/orders/${o.body.data.id}/status`, { body: { status: 'completed', produced_qty: 0 } })).status).toBe(400);
+  const done = await mcall('PATCH', `/production/orders/${o.body.data.id}/status`, { body: { status: 'completed', produced_qty: 9, rejected_qty: 1, total_labour_cost: 40, actual_end: '2026-12-04' } });
+  expect(done.status).toBe(200);
+  d = (await mcall('GET', `/production/orders/${o.body.data.id}`)).body.data;
+  expect(d).toMatchObject({ status: 'completed', produced_qty: 9, rejected_qty: 1, total_material_cost: 160, total_cost: 200, actual_start: '2026-12-02', actual_end: '2026-12-04' });
+  expect(await qtyOf(bracket.id, wh.id)).toBe(9);
+  expect((await db.all('stock_balances', { product_id: bracket.id }))[0].avg_cost).toBeCloseTo(22.2222, 3);
+  const movs = await db.all('stock_movements', { reference_number: 'MFG-00001' });
+  expect(movs.map((m) => m.movement_type).sort()).toEqual(['issue', 'issue', 'receipt']);
+  expect((await mcall('PATCH', `/production/orders/${o.body.data.id}/status`, { body: { status: 'cancelled' } })).status).toBe(400);
+  const dash = (await mcall('GET', '/production/dashboard')).body.data;
+  expect(dash.stats).toMatchObject({ total: 1, completed: 1, total_produced: 9 });
+});
+
+test('production: short stock, cancelling returns materials, permissions', async () => {
+  const { plate, bolt, bracket, wh } = await workshop();
+  await mcall('POST', '/production/bom', { body: { product_id: bracket.id, lines: [{ component_id: plate.id, quantity: 5 }, { component_id: bolt.id, quantity: 2 }] } });
+  const big = (await mcall('POST', '/production/orders', { body: { product_id: bracket.id, planned_qty: 30 } })).body.data;
+  const short = await mcall('PATCH', `/production/orders/${big.id}/status`, { body: { status: 'in_progress' } });
+  expect(short.status).toBe(400);
+  expect(short.body.message).toMatch(/Not enough Steel plate 10 mm \(kg\) in stock: 150 needed, 100 available/);
+  expect(await qtyOf(bolt.id, wh.id)).toBe(50); // nothing moved
+  expect((await mcall('PUT', `/production/orders/${big.id}`, { body: { planned_qty: 10 } })).status).toBe(200);
+  await mcall('PATCH', `/production/orders/${big.id}/status`, { body: { status: 'in_progress' } });
+  expect(await qtyOf(plate.id, wh.id)).toBe(50);
+  await mcall('PATCH', `/production/orders/${big.id}/status`, { body: { status: 'cancelled' } });
+  expect(await qtyOf(plate.id, wh.id)).toBe(100);
+  expect(await qtyOf(bolt.id, wh.id)).toBe(50);
+  // Stores and Finance read only; Sales cannot open production; Production cannot open inventory screens
+  expect((await call('GET', '/production/orders', { user: storekeeper })).status).toBe(200);
+  expect((await call('POST', '/production/orders', { user: fin, body: { product_id: bracket.id, planned_qty: 1 } })).status).toBe(403);
+  expect((await call('GET', '/production/bom', { user: seller })).status).toBe(403);
+  expect((await mcall('GET', '/inventory/stock-balances')).status).toBe(403);
+  expect((await mcall('GET', '/production/warehouses')).body.data[0]).toEqual({ id: wh.id, warehouse_code: wh.warehouse_code, warehouse_name: wh.warehouse_name });
 });
