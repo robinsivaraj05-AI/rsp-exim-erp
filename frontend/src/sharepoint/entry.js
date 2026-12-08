@@ -49,7 +49,11 @@ export function mount(element, { siteUrl, height = 'fill', preview = false, prev
     } else {
       h = Number(height) || 800;
     }
-    if (Math.abs((parseFloat(host.style.height) || 0) - h) > 2) host.style.height = `${h}px`;
+    if (Math.abs((parseFloat(host.style.height) || 0) - h) > 2) {
+      host.style.height = `${h}px`;
+      // 1 "vh" inside the ERP = 1% of the web part, so dialogs sized in vh fit in it
+      host.style.setProperty('--erp-vh', `${h / 100}px`);
+    }
   };
   size();
   // The layout around the web part can change without the window resizing
@@ -58,12 +62,29 @@ export function mount(element, { siteUrl, height = 'fill', preview = false, prev
   window.addEventListener('resize', size);
   const timer = setInterval(size, 500);
 
+  // Dialogs written with an inline max-height in vh (90vh, 92vh…) are sized to
+  // the window, but they sit in the web part, which is shorter: SharePoint's
+  // header is above it, so their top and bottom were cut off. Measure them
+  // against the web part instead.
+  const fitVh = (el) => {
+    const v = el.style && el.style.maxHeight;
+    if (v && v.includes('vh') && !v.includes('var(')) el.style.maxHeight = v.replace(/(\d*\.?\d+)vh\b/g, 'calc(var(--erp-vh, 1vh) * $1)');
+  };
+  const observer = new MutationObserver((changes) => {
+    for (const c of changes) {
+      if (c.type === 'attributes') fitVh(c.target);
+      else c.addedNodes.forEach((n) => { if (n.nodeType === 1) { fitVh(n); n.querySelectorAll('[style*="vh"]').forEach(fitVh); } });
+    }
+  });
+  observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['style'] });
+
   const reactRoot = createRoot(root);
   reactRoot.render(<SharePointApp siteUrl={siteUrl} preview={preview} previewUser={previewUser} seedDemo={seedDemo} />);
 
   return function unmount() {
     window.removeEventListener('resize', size);
     clearInterval(timer);
+    observer.disconnect();
     reactRoot.unmount();
     element.innerHTML = '';
   };

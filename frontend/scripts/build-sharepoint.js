@@ -46,6 +46,8 @@ const scopePlugin = {
       let p = rule.parent;
       while (p) { if (p.type === 'atrule' && /keyframes$/i.test(p.name)) return; p = p.parent; }
       rule.selectors = rule.selectors.map(scopeSelector);
+      // vh = the web part's height, not the window's (the host sets --erp-vh)
+      rule.walkDecls((d) => { if (/\dvh\b/.test(d.value)) d.value = d.value.replace(/(\d*\.?\d+)vh\b/g, 'calc(var(--erp-vh, 1vh) * $1)'); });
     });
   },
 };

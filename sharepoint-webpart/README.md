@@ -1,4 +1,4 @@
-# RSP EXIM ERP — SharePoint web part (version 2.9)
+# RSP EXIM ERP — SharePoint web part (version 2.9.1)
 
 The ERP now runs **inside SharePoint itself**. You don't need Azure, a server or a separate database:
 
@@ -27,7 +27,7 @@ The ERP now runs **inside SharePoint itself**. You don't need Azure, a server or
 
 ## 1. Install or update the app (SharePoint administrator)
 
-1. Get the package `rsp-exim-erp-sharepoint.sppkg`, version **2.9.0.0**. Build it as described below, or use the one provided.
+1. Get the package `rsp-exim-erp-sharepoint.sppkg`, version **2.9.1.0**. Build it as described below, or use the one provided.
 2. In the **SharePoint admin center**, go to **More features → Apps → Open → Upload**. Choose the file, and **replace** the existing app if asked.
    SharePoint matches apps by **file name**: give the new file exactly the same name as the one already uploaded. Otherwise it is added as a second, "not valid" copy. If that happens, delete the copy and upload again with the right name.
 3. Tick **"Enable this app and add it to all sites"**, then click **Enable app**.
@@ -62,6 +62,8 @@ Setup is safe to run again, and existing data is kept. After installing a newer 
   - Production lists are open to **ERP Production**, **ERP Stores**, **ERP Finance** and site owners. ERP Production may read (not change) products and warehouses, and records its material issues and finished goods in **ERP Stock Movements** and **ERP Stock Balances**.
   - Asset lists are open to **ERP Assets**, **ERP Finance** and site owners. ERP Assets may read (not change) suppliers, but not the ledger: posting depreciation and disposals is done by ERP Finance.
   - Expense lists (**ERP Expense Entries**, **ERP Expense Payments**, **ERP Expense Audit Trail**) are open to **ERP Expenses**, **ERP Projects**, **ERP Finance** and site owners; **ERP Expense Categories** can be changed by Finance only. ERP Expenses may read (not change) suppliers, customers, projects, project site expenses and the staff directory, but not the ledger or bank accounts: approving, posting and paying is done by ERP Finance.
+
+> **Updating from version 2.9.0:** upload 2.9.1 and replace; nothing else to do. Pop-up forms (for example *New Customer*) now fit inside the ERP area of the page, so their top and their Save / Cancel buttons are no longer cut off when the SharePoint header is above the ERP; a long form scrolls inside the pop-up.
 
 > **Updating from version 2.8:** after uploading 2.9, a site owner must open the ERP page once and click **Set up ERP lists** again, because the expense lists are new. All existing data is kept. Setup adds **ERP Expense Categories** (the 8 classes and 41 sub-categories), **ERP Expense Entries**, **ERP Expense Payments** and **ERP Expense Audit Trail**, the **ERP Expenses** group, 33 new ledger accounts (direct project costs 55xx, employee 67xx, HSE 68xx, training 69xx, vehicle 695x, software 6280, corporate tax 2143 / 6990, employee reimbursements 2134, credit card 2170) and the numbers EXV-… and EPY-…. Existing accounts are not changed. Then add the people who enter expenses (site engineers, admin, drivers, storekeepers) to **ERP Expenses**. ERP Finance has full access; ERP Projects can enter expenses for their projects.
 
