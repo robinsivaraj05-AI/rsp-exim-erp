@@ -2,7 +2,7 @@
 //   • one list per table, with typed and indexed columns
 //   • the "ERP Files" document library for uploads
 //   • the groups "ERP HR Managers", "ERP HR Staff", "ERP Purchase", "ERP Stores",
-//     "ERP Finance", "ERP Sales", "ERP Logistics", "ERP Projects", "ERP Service", "ERP Production" and "ERP Assets"
+//     "ERP Finance", "ERP Sales", "ERP Logistics", "ERP Projects", "ERP Service", "ERP Production", "ERP Assets" and "ERP Expenses"
 //   • list permissions: HR lists for the HR groups, payroll lists only for HR
 //     Managers, purchase and inventory lists for Purchase, Stores and Finance,
 //     the ledger for Finance and HR Managers, the rest of Finance for Finance
@@ -13,9 +13,12 @@
 //     Service and Finance, Service raising invoices into Sales Invoices,
 //     production lists for Production, Stores and Finance, Production
 //     reading products and warehouses and moving stock, asset lists for
-//     Assets and Finance, Assets reading suppliers
+//     Assets and Finance, Assets reading suppliers, expense lists for
+//     Expenses, Finance and Projects, which read suppliers, customers,
+//     projects, project expenses and the staff directory
 //     (site owners keep access to everything)
-//   • starting data: departments, leave types, attendance codes, payroll
+//   • starting data (new accounts, number types and expense categories are
+//     added on later setups too): departments, leave types, attendance codes, payroll
 //     settings, document numbers, product categories, warehouses, chart of
 //     accounts, tax rates, cost centers, fiscal periods
 import { rebuildStaffDirectory } from './staffDirectory';
@@ -26,7 +29,7 @@ const ROLE_CONTRIBUTE = 3; // SP.RoleType.Contributor
 const ROLE_READER = 2; // SP.RoleType.Reader
 
 // Seed lists that get new rows on later setups (matched on this column)
-const SEED_KEYS = { document_sequences: 'doc_type' };
+const SEED_KEYS = { document_sequences: 'doc_type', chart_of_accounts: 'account_code', expense_categories: 'code' };
 
 const xmlEscape = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
@@ -135,11 +138,12 @@ export async function provision(sp, store, onProgress = () => {}) {
   const service = await ensureGroup(sp, GROUPS.service, 'RSP EXIM ERP: lift register, maintenance contracts, maintenance visits, breakdown calls and inspections.');
   const production = await ensureGroup(sp, GROUPS.production, 'RSP EXIM ERP: workshop: bills of materials and production orders.');
   const assets = await ensureGroup(sp, GROUPS.assets, 'RSP EXIM ERP: fixed asset register and asset maintenance (Finance posts depreciation and disposals).');
+  const expenses = await ensureGroup(sp, GROUPS.expenses, 'RSP EXIM ERP: expense entry and classification (Finance approves, posts and pays).');
   report('Checked ERP groups');
   const contribute = (await sp.request(`/_api/web/roledefinitions/getbytype(${ROLE_CONTRIBUTE})?$select=Id`)).Id;
   const reader = (await sp.request(`/_api/web/roledefinitions/getbytype(${ROLE_READER})?$select=Id`)).Id;
   const groupsFor = {
-    common: [managers, staff, purchase, stores, finance, sales, logistics, projects, service, production, assets],
+    common: [managers, staff, purchase, stores, finance, sales, logistics, projects, service, production, assets, expenses],
     hr: [managers, staff],
     payroll: [managers],
     supply: [purchase, stores, finance],
@@ -151,6 +155,7 @@ export async function provision(sp, store, onProgress = () => {}) {
     service: [service, finance],
     production: [production, stores, finance],
     assets: [assets, finance],
+    expenses: [expenses, finance, projects],
   };
   for (const table of tables) {
     const writers = (TABLES[table].writers || []).flatMap((a) => groupsFor[a] || []);
@@ -173,6 +178,6 @@ export async function provision(sp, store, onProgress = () => {}) {
   // The staff directory follows the employee list (it is new in 2.5)
   await rebuildStaffDirectory(store);
   report('Added starting data');
-  return { managersGroupId: managers, staffGroupId: staff, purchaseGroupId: purchase, storesGroupId: stores, financeGroupId: finance, salesGroupId: sales, logisticsGroupId: logistics, projectsGroupId: projects, serviceGroupId: service, productionGroupId: production, assetsGroupId: assets };
+  return { managersGroupId: managers, staffGroupId: staff, purchaseGroupId: purchase, storesGroupId: stores, financeGroupId: finance, salesGroupId: sales, logisticsGroupId: logistics, projectsGroupId: projects, serviceGroupId: service, productionGroupId: production, assetsGroupId: assets, expensesGroupId: expenses };
 }
 

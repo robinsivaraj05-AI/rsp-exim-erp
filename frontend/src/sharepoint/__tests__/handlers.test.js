@@ -379,16 +379,16 @@ test('finance: chart of accounts lists, tree, create and update', async () => {
   const posting = (await fcall('GET', '/finance/accounts')).body.data;
   expect(posting.every((a) => a.allow_direct_posting === 1)).toBe(true);
   const all = (await fcall('GET', '/finance/accounts', { query: { include_header: 'true', is_active: 'all' } })).body.data;
-  expect(all).toHaveLength(111);
+  expect(all).toHaveLength(144);
   expect(all.find((a) => a.account_code === '1121')).toMatchObject({ parent_name: 'Bank Accounts', is_bank_account: 1 });
   const tree = (await fcall('GET', '/finance/accounts/tree')).body.data;
   expect(tree.map((t) => t.account_code)).toEqual(['1000', '2000', '3000', '4000', '5000', '6000']);
   expect(tree[0].children[0].children.map((c) => c.account_code)).toContain('1120');
   const parent = await accId('6200');
-  const c = await fcall('POST', '/finance/accounts', { body: { account_code: '6280', account_name: 'Cleaning', account_type: 'expense', normal_balance: 'debit', parent_account_id: parent } });
+  const c = await fcall('POST', '/finance/accounts', { body: { account_code: '6290', account_name: 'Cleaning', account_type: 'expense', normal_balance: 'debit', parent_account_id: parent } });
   expect(c.status).toBe(201);
   expect(await db.get('chart_of_accounts', c.body.data.id)).toMatchObject({ level: 3, parent_code: '6200', allow_direct_posting: 1 });
-  expect((await fcall('POST', '/finance/accounts', { body: { account_code: '6280', account_name: 'X', account_type: 'expense', normal_balance: 'debit' } })).status).toBe(409);
+  expect((await fcall('POST', '/finance/accounts', { body: { account_code: '6290', account_name: 'X', account_type: 'expense', normal_balance: 'debit' } })).status).toBe(409);
   await fcall('PUT', `/finance/accounts/${c.body.data.id}`, { body: { account_name: 'Cleaning Services' } });
   expect(await db.get('chart_of_accounts', c.body.data.id)).toMatchObject({ account_name: 'Cleaning Services', is_active: 1 });
 });
@@ -1194,9 +1194,199 @@ test('preview demo data: assets', async () => {
   const { seedDemoData } = require('../demoData');
   await seedDemoData(db);
   const stats = (await acall('GET', '/assets/stats')).body.data;
-  expect(stats.summary).toMatchObject({ total_assets: 7, disposed_count: 1, warranty_expiring: 1 });
+  expect(stats.summary).toMatchObject({ total_assets: 8, disposed_count: 1, warranty_expiring: 1 });
   expect(stats.upcoming_depreciation.length).toBeGreaterThan(0);
   expect(stats.upcoming_depreciation.every((r) => r.asset_id)).toBe(true);
   const sold = (await acall('GET', '/assets', { query: { status: 'disposed' } })).body.data[0];
   expect(sold).toMatchObject({ asset_name: 'Forklift 2.5 t (diesel)', disposal_amount: 9000 });
+});
+
+// ── Expense classification ───────────────────────────────────────────────────
+const clerk = buildUser({ id: 18, name: 'Elena Expenses', email: 'elena@example.com', isOwner: false, groups: ['ERP Expenses'] });
+const ecall = (method, path, opts = {}) => call(method, path, { user: clerk, ...opts });
+const fcall2 = (method, path, opts = {}) => call(method, path, { user: fin, ...opts });
+
+async function expenseSetup() {
+  const cats = (await ecall('GET', '/expenses/lookups')).body.data.categories;
+  const cat = (code) => cats.find((c) => c.code === code).id;
+  const project = await db.insert('projects', { project_number: 'PROJ-0001', project_name: 'Marina Heights', status: 'active', approved_budget: 50000 });
+  const emp = await db.insert('employees', { employee_code: 'EMP-00001', full_name: 'Ravi Kumar', designation: 'Technician', is_active: 1, employment_status: 'active' });
+  const sup = await db.insert('suppliers', { supplier_code: 'SUP-00001', company_name: 'Gulf Manpower LLC', is_active: 1 });
+  return { cat, project, emp, sup };
+}
+
+test('expenses: classification, maker-checker posting, VAT, payables, payments and void', async () => {
+  expect(clerk.roleCode).toBe('EXPENSES');
+  const { cat, project, emp, sup } = await expenseSetup();
+  const d = today();
+  const lk = (await ecall('GET', '/expenses/lookups')).body.data;
+  expect(lk.classes.map((c) => c.name)).toEqual(['Assets', 'Liabilities', 'Direct Project Costs', 'Employee Expenses', 'HSE & Safety', 'Technical Training', 'Vehicle Expenses', 'Administrative Expenses']);
+  expect(lk.can_approve).toBe(false);
+  expect(lk.employees.map((e) => e.full_name)).toEqual(['Ravi Kumar']);
+  // Rules: direct costs need a project, VAT only where it applies and at most 5%
+  expect((await ecall('POST', '/expenses', { body: { expense_date: d, category_id: cat('DPC-MAN'), description: 'Installers', amount: 100 } })).body.message).toMatch(/choose the project/);
+  expect((await ecall('POST', '/expenses', { body: { expense_date: d, category_id: cat('VEH-SALIK'), description: 'Salik', amount: 100, vat_amount: 5 } })).status).toBe(400);
+  expect((await ecall('POST', '/expenses', { body: { expense_date: d, category_id: cat('VEH-FUEL'), description: 'Fuel', amount: 100, vat_amount: 6 } })).status).toBe(400);
+  expect((await ecall('POST', '/expenses', { body: { expense_date: d, category_id: cat('LIA-VAT'), description: 'VAT Q3', amount: 100, payment_mode: 'credit', payee_name: 'FTA' } })).status).toBe(400);
+  expect((await ecall('POST', '/expenses', { body: { expense_date: '2999-01-01', category_id: cat('VEH-FUEL'), description: 'Fuel', amount: 100 } })).status).toBe(400);
+
+  // Fuel paid in cash: staff submit, Finance posts
+  const fuel = await ecall('POST', '/expenses', { body: { expense_date: d, category_id: cat('VEH-FUEL'), description: 'Fuel van D 48213', amount: 100, vat_amount: 5, payee_name: 'ENOC', submit: true } });
+  expect(fuel.status).toBe(201);
+  expect(fuel.body.data).toMatchObject({ expense_no: 'EXV-00001', status: 'submitted' });
+  expect((await ecall('POST', `/expenses/${fuel.body.data.id}/post`)).status).toBe(403);
+  const posted = await fcall2('POST', `/expenses/${fuel.body.data.id}/post`);
+  expect(posted.status).toBe(200);
+  expect(await balanceOf('6951')).toBe(100);
+  expect(await balanceOf('1161')).toBe(5);
+  expect(await balanceOf('1112')).toBe(-105);
+  expect((await ecall('PUT', `/expenses/${fuel.body.data.id}`, { body: { amount: 50 } })).status).toBe(400);
+  expect((await ecall('DELETE', `/expenses/${fuel.body.data.id}`)).status).toBe(400);
+
+  // Outsourced manpower on credit for a project: Accounts Payable
+  const man = { expense_date: d, category_id: cat('DPC-MAN'), description: 'Installers, 4 men × 5 days', amount: 2000, vat_amount: 100, project_id: project.id, supplier_id: sup.id, invoice_no: 'GM-1001', payment_mode: 'credit' };
+  const m = await ecall('POST', '/expenses', { body: man });
+  expect(m.status).toBe(201);
+  // The same invoice again is refused; the same payee and amount without an invoice needs a reason
+  const dup = await ecall('POST', '/expenses', { body: { ...man, invoice_no: 'gm 1001' } });
+  expect(dup.status).toBe(409);
+  expect(dup.body.message).toMatch(/Duplicate: invoice gm 1001 from Gulf Manpower LLC is already recorded as EXV-00002/);
+  const maybe = await ecall('POST', '/expenses', { body: { ...man, invoice_no: '' } });
+  expect(maybe.status).toBe(409);
+  expect(maybe.body.message).toMatch(/^Possible duplicate of EXV-00002/);
+  const ok2 = await ecall('POST', '/expenses', { body: { ...man, invoice_no: '', duplicate_reason: 'Second crew, different week' } });
+  expect(ok2.status).toBe(201);
+  await ecall('DELETE', `/expenses/${ok2.body.data.id}`);
+  // Staff see only their own entries
+  expect((await ecall('GET', '/expenses')).body.data.length).toBe(2);
+  await ecall('POST', `/expenses/${m.body.data.id}/submit`);
+  // Finance sends it back, staff fix and resubmit, Finance posts
+  expect((await fcall2('POST', `/expenses/${m.body.data.id}/reject`, { body: {} })).status).toBe(400);
+  await fcall2('POST', `/expenses/${m.body.data.id}/reject`, { body: { reason: 'Attach the timesheet' } });
+  expect((await ecall('PUT', `/expenses/${m.body.data.id}`, { body: { description: 'Installers, 4 men × 5 days (timesheet attached)' } })).status).toBe(200);
+  await ecall('POST', `/expenses/${m.body.data.id}/submit`);
+  expect((await fcall2('POST', `/expenses/${m.body.data.id}/post`)).status).toBe(200);
+  expect(await balanceOf('5510')).toBe(2000);
+  expect(await balanceOf('2110')).toBe(2100);
+  let out = (await fcall2('GET', '/expenses/outstanding')).body.data;
+  expect(out.summary).toMatchObject({ total: 2100, suppliers: 2100, count: 1 });
+  expect(out.liabilities.find((l) => l.account_code === '2110').balance).toBe(2100);
+  // Part payment by bank
+  expect((await fcall2('POST', `/expenses/${m.body.data.id}/pay`, { body: { amount: 5000, payment_mode: 'bank' } })).status).toBe(400);
+  const pay = await fcall2('POST', `/expenses/${m.body.data.id}/pay`, { body: { amount: 1000, payment_mode: 'bank', reference: 'TT-55' } });
+  expect(pay.body.data).toMatchObject({ payment_no: 'EPY-00001', balance_due: 1100, payment_status: 'partial' });
+  expect(await balanceOf('2110')).toBe(1100);
+  expect(await balanceOf('1121')).toBe(-1000);
+  out = (await fcall2('GET', '/expenses/outstanding')).body.data;
+  expect(out.summary.total).toBe(1100);
+
+  // Paid by an employee: owed back to them
+  const visa = await ecall('POST', '/expenses', { body: { expense_date: d, category_id: cat('EMP-VISA'), description: 'Visa renewal', amount: 1500, employee_id: emp.id, payment_mode: 'employee', submit: true } });
+  await fcall2('POST', `/expenses/${visa.body.data.id}/post`);
+  expect(await balanceOf('2134')).toBe(1500);
+  expect((await fcall2('GET', '/expenses/outstanding')).body.data.summary.employees).toBe(1500);
+
+  // Void: reversing entries, the trail keeps every step
+  const v = await fcall2('POST', `/expenses/${m.body.data.id}/void`, { body: { reason: 'Billed to the wrong project' } });
+  expect(v.status).toBe(200);
+  expect(await balanceOf('5510')).toBe(0);
+  expect(await balanceOf('2110')).toBe(0);
+  expect(await balanceOf('1121')).toBe(0);
+  const detail = (await fcall2('GET', `/expenses/${m.body.data.id}`)).body.data;
+  expect(detail.status).toBe('void');
+  expect(detail.events.map((e) => e.action)).toEqual(['created', 'submitted', 'rejected', 'edited', 'submitted', 'posted', 'paid', 'voided']);
+  expect(detail.journals.length).toBe(4); // expense, payment, and their reversals
+  // The voided invoice number can be entered again
+  expect((await ecall('POST', '/expenses', { body: man })).status).toBe(201);
+});
+
+test('expenses: assets, closed periods, reports, project profitability and categories', async () => {
+  const { cat, project } = await expenseSetup();
+  const d = today();
+  const post = async (body) => {
+    const r = await fcall2('POST', '/expenses', { body });
+    expect(r.status).toBe(201);
+    const p = await fcall2('POST', `/expenses/${r.body.data.id}/post`);
+    expect(p.status).toBe(200);
+    return { ...r.body.data, ...p.body.data };
+  };
+  // A laptop bought on the card is capitalised and added to the asset register
+  expect((await fcall2('POST', '/expenses', { body: { expense_date: d, category_id: cat('AST-IT'), description: 'Laptop', amount: 4000, register_asset: 1 } })).status).toBe(400);
+  const lap = await post({ expense_date: d, category_id: cat('AST-IT'), description: 'Engineering laptop', amount: 4000, vat_amount: 200, payment_mode: 'credit_card', register_asset: 1, useful_life_years: 3 });
+  expect(lap.fixed_asset_id).toBeTruthy();
+  expect((await db.get('fixed_assets', lap.fixed_asset_id))).toMatchObject({ asset_category: 'Computer & IT Equipment', purchase_cost: 4000 });
+  expect(await balanceOf('1213')).toBe(4000);
+  expect(await balanceOf('2170')).toBe(4200);
+  // Paying the card is a liability payment, not an expense
+  await post({ expense_date: d, category_id: cat('LIA-CC'), description: 'Card statement', amount: 4200, payment_mode: 'bank' });
+  expect(await balanceOf('2170')).toBe(0);
+  await post({ expense_date: d, category_id: cat('DPC-CON'), description: 'Anchors and welding rods', amount: 800, vat_amount: 40, project_id: project.id });
+  await post({ expense_date: d, category_id: cat('HSE-HARN'), description: 'Full body harnesses (6)', amount: 1200, vat_amount: 60, project_id: project.id });
+  await post({ expense_date: d, category_id: cat('ADM-RENT'), description: 'Office rent', amount: 10000, vat_amount: 500, payment_mode: 'bank' });
+  await db.insert('project_invoices', { project_id: project.id, invoice_number: 'PI-1', invoice_amount: 15000, invoice_date: d, status: 'sent' });
+  await db.insert('project_expenses', { project_id: project.id, expense_date: d, total_amount: 300, invoice_number: 'S-9' });
+  // Cross-module duplicate: the site expense S-9 is already in the project
+  const dupSite = await fcall2('POST', '/expenses', { body: { expense_date: d, category_id: cat('DPC-TRN'), description: 'Crane', amount: 300, project_id: project.id, invoice_no: 'S-9', payee_name: 'Crane Co' } });
+  expect(dupSite.status).toBe(409);
+  expect(dupSite.body.message).toMatch(/site expense/);
+
+  const month = d.slice(0, 7);
+  const pl = (await fcall2('GET', '/expenses/reports/profit-loss', { query: { month } })).body.data;
+  expect(pl.direct_project_costs.month).toBe(800);
+  expect(pl.overheads.map((g) => [g.name, g.month])).toEqual([['HSE & Safety', 1200], ['Administrative Expenses', 10000]]);
+  expect(pl.total_overheads.month).toBe(11200);
+  expect(pl.net_profit.month).toBe(-12000);
+  const bs = (await fcall2('GET', '/expenses/reports/balance-sheet', { query: { month } })).body.data;
+  expect(bs.is_balanced).toBe(true);
+  expect(bs.assets.groups.map((g) => g.name)).toEqual(['Current Assets', 'Non-Current Assets']);
+  const monthly = (await fcall2('GET', '/expenses/reports/monthly', { query: { year: d.slice(0, 4) } })).body.data;
+  const m = Number(d.slice(5, 7)) - 1;
+  expect(monthly.totals.direct.months[m]).toBe(800);
+  expect(monthly.totals.overhead.months[m]).toBe(11200);
+  expect(monthly.totals.asset.total).toBe(4000);
+  expect(monthly.totals.liability.total).toBe(4200);
+  expect(monthly.by_project[0]).toMatchObject({ project_number: 'PROJ-0001', direct: 800, overhead: 1200 });
+  const pp = (await fcall2('GET', '/expenses/reports/projects')).body.data[0];
+  expect(pp).toMatchObject({ project_number: 'PROJ-0001', invoiced: 15000, gross_profit: 13900, project_overheads: 1200, contribution: 12700 });
+  expect(pp.direct_costs).toMatchObject({ classified: 800, site_expenses: 300, total: 1100 });
+  // Reports and outstanding are Finance only
+  expect((await ecall('GET', '/expenses/reports/profit-loss')).status).toBe(403);
+  expect((await ecall('GET', '/expenses/outstanding')).status).toBe(403);
+
+  // A closed month takes no postings
+  const [period] = await db.all('fiscal_periods', { fiscal_year: d.slice(0, 4), period_no: Number(d.slice(5, 7)) });
+  await db.update('fiscal_periods', period.id, { status: 'closed' });
+  const late = await fcall2('POST', '/expenses', { body: { expense_date: d, category_id: cat('ADM-STAT'), description: 'Paper', amount: 50 } });
+  expect((await fcall2('POST', `/expenses/${late.body.data.id}/post`)).body.message).toMatch(/is closed/);
+
+  // Categories: Finance adds one; the account must fit the class
+  expect((await fcall2('POST', '/expenses/categories', { body: { class_code: 'HSE', name: 'Fire extinguishers', account_code: '1213' } })).status).toBe(400);
+  expect((await fcall2('POST', '/expenses/categories', { body: { class_code: 'DIRECT', name: 'Scaffolding hire', account_code: '6660' } })).status).toBe(400);
+  const nc = await fcall2('POST', '/expenses/categories', { body: { class_code: 'HSE', name: 'Fire extinguishers', account_code: '6810' } });
+  expect(nc.status).toBe(201);
+  expect((await ecall('POST', '/expenses/categories', { body: { class_code: 'HSE', name: 'X', account_code: '6810' } })).status).toBe(403);
+  const cats = (await ecall('GET', '/expenses/categories')).body.data;
+  expect(cats.classes.find((c) => c.code === 'HSE').categories.map((c) => c.name)).toContain('Fire extinguishers');
+});
+
+test('preview demo data: expenses', async () => {
+  const { seedDemoData } = require('../demoData');
+  await seedDemoData(db);
+  const list = (await fcall2('GET', '/expenses')).body;
+  expect(list.data.length).toBeGreaterThan(30);
+  expect(list.data.every((e) => e.status === 'posted' || e.status === 'submitted')).toBe(true);
+  expect(list.summary.awaiting_approval).toBe(2);
+  expect(list.summary.direct).toBeGreaterThan(0);
+  const out = (await fcall2('GET', '/expenses/outstanding')).body.data;
+  expect(out.items.length).toBeGreaterThan(0);
+  const month = today().slice(0, 7);
+  const pnl = (await fcall2('GET', '/expenses/reports/profit-loss', { query: { month } })).body.data;
+  expect(pnl.direct_project_costs.ytd).toBeGreaterThan(0);
+  expect(pnl.overheads.map((g) => g.code)).toEqual(expect.arrayContaining(['EMP', 'HSE', 'TRAIN', 'VEH', 'ADMIN']));
+  const bs = (await fcall2('GET', '/expenses/reports/balance-sheet', { query: { month } })).body.data;
+  expect(bs.is_balanced).toBe(true);
+  const proj = (await fcall2('GET', '/expenses/reports/projects')).body;
+  expect(proj.data.some((p) => p.direct_costs.classified > 0)).toBe(true);
+  const monthly = (await fcall2('GET', '/expenses/reports/monthly', { query: { year: today().slice(0, 4) } })).body.data;
+  expect(monthly.classes.find((c) => c.code === 'ADMIN').total).toBeGreaterThan(0);
 });

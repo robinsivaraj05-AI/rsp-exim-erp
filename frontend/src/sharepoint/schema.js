@@ -41,8 +41,12 @@
 // products for quotation and order lines; Logistics reads suppliers,
 // customers and products for shipments; Projects reads customers, the staff
 // directory and attendance; Service reads customers, products, projects and
-// the staff directory; Production reads products and warehouses).
+// the staff directory; Production reads products and warehouses; Expenses
+// reads suppliers, customers, projects, project expenses, the staff directory
+// and the expense categories).
 // ============================================================
+
+import { CATEGORY_SEED } from './expenseClasses';
 
 export const LIST_PREFIX = 'ERP ';
 
@@ -132,7 +136,7 @@ const T = {
   // salary breakdown. The ERP keeps it in step with the employee list; it is
   // what Projects uses for manpower costing.
   staff_directory: {
-    title: 'Staff Directory', access: 'hr', readers: ['projects', 'service'],
+    title: 'Staff Directory', access: 'hr', readers: ['projects', 'service', 'expenses'],
     cols: {
       employee_id: 'num', employee_code: 't', full_name: 't', designation: 't', department_id: 'num',
       is_active: 'b', employment_status: 't', daily_cost_rate: 'num', updated_at: 'dt',
@@ -298,7 +302,7 @@ const T = {
   },
   // ── Purchase (access: supply = ERP Purchase + ERP Stores) ─────────────────
   suppliers: {
-    title: 'Suppliers', access: 'supply', readers: ['logistics', 'assets'],
+    title: 'Suppliers', access: 'supply', readers: ['logistics', 'assets', 'expenses'],
     cols: {
       supplier_code: 't', company_name: 't', contact_person: 't', email: 't', phone: 't', mobile: 't', website: 't',
       address_line1: 't', address_line2: 't', city: 't', state_province: 't', postal_code: 't', country_code: 't',
@@ -626,6 +630,47 @@ const T = {
     index: ['asset_id'],
     defaults: { maintenance_type: 'preventive', cost: 0, status: 'completed' },
   },
+  // ── Expense classification (access: expenses) ───────────────────────────
+  expense_categories: {
+    title: 'Expense Categories', access: 'finance', readers: ['expenses'],
+    cols: {
+      code: 't', class_code: 't', name: 't', description: 'n', account_code: 't', cost_type: 't', requires_project: 'b',
+      requires_employee: 'b', requires_supplier: 'b', requires_customer: 'b', vat_applicable: 'b', asset_category: 't',
+      sort_order: 'num', is_active: 'b', updated_by: 'num', updated_at: 'dt',
+    },
+    index: ['code', 'class_code'],
+    defaults: { requires_project: 0, requires_employee: 0, requires_supplier: 0, requires_customer: 0, vat_applicable: 1, sort_order: 0, is_active: 1 },
+  },
+  expense_entries: {
+    title: 'Expense Entries', access: 'expenses',
+    cols: {
+      expense_no: 't', expense_date: 'd', period: 't', category_id: 'num', category_code: 't', class_code: 't', cost_type: 't',
+      description: 'n', supplier_id: 'num', payee_name: 't', customer_id: 'num', invoice_no: 't', duplicate_key: 't',
+      amount: 'num', vat_amount: 'num', total_amount: 'num', currency_code: 't', employee_id: 'num', employee_name: 't', project_id: 'num',
+      payment_mode: 't', bank_account_id: 'num', due_date: 'd', paid_amount: 'num', payment_status: 't', status: 't',
+      debit_account_id: 'num', credit_account_id: 'num', journal_entry_id: 'num', reversal_entry_id: 'num',
+      register_asset: 'b', useful_life_years: 'num', fixed_asset_id: 'num', duplicate_reason: 'n',
+      created_by: 'num', created_by_name: 't', created_at: 'dt', submitted_by: 'num', submitted_at: 'dt', posted_by: 'num', posted_at: 'dt',
+      rejected_by: 'num', rejected_at: 'dt', reject_reason: 'n', voided_by: 'num', voided_at: 'dt', void_date: 'd', void_reason: 'n', updated_at: 'dt',
+    },
+    index: ['expense_no', 'status', 'period', 'project_id', 'employee_id', 'duplicate_key'],
+    defaults: { vat_amount: 0, currency_code: 'AED', paid_amount: 0, payment_status: 'unpaid', status: 'draft', register_asset: 0 },
+  },
+  expense_payments: {
+    title: 'Expense Payments', access: 'expenses',
+    cols: {
+      payment_no: 't', expense_id: 'num', payment_date: 'd', amount: 'num', payment_mode: 't', bank_account_id: 'num', reference: 't',
+      journal_entry_id: 'num', notes: 'n', created_by: 'num', created_at: 'dt',
+    },
+    index: ['expense_id'],
+    defaults: {},
+  },
+  expense_events: {
+    title: 'Expense Audit Trail', access: 'expenses',
+    cols: { expense_id: 'num', action: 't', from_status: 't', to_status: 't', note: 'n', user_id: 'num', user_name: 't', created_at: 'dt' },
+    index: ['expense_id'],
+    defaults: {},
+  },
   tax_rates: {
     title: 'Tax Rates', access: 'finance',
     cols: { tax_code: 't', tax_name: 't', tax_type: 't', rate: 'num', coa_tax_account_id: 'num', coa_tax_account_code: 't', is_active: 'b', created_at: 'dt' },
@@ -660,7 +705,7 @@ const T = {
 
   // ── Sales (access: sales) ────────────────────────────────────────────────
   customers: {
-    title: 'Customers', access: 'sales', readers: ['logistics', 'projects', 'service'],
+    title: 'Customers', access: 'sales', readers: ['logistics', 'projects', 'service', 'expenses'],
     cols: {
       customer_code: 't', company_name: 't', contact_person: 't', email: 't', phone: 't', mobile: 't', website: 't',
       address_line1: 't', address_line2: 't', city: 't', state_province: 't', postal_code: 't', country_code: 't', tax_id: 't',
@@ -815,7 +860,7 @@ const T = {
     defaults: { is_active: 1, sort_order: 0 },
   },
   projects: {
-    title: 'Projects', access: 'projects', readers: ['service'],
+    title: 'Projects', access: 'projects', readers: ['service', 'expenses'],
     cols: {
       project_number: 't', project_name: 't', customer_id: 'num', site_location: 't', project_category_id: 'num', scope_of_work: 'n',
       project_manager_id: 'num', planned_start_date: 'd', estimated_end_date: 'd', total_working_days: 'num',
@@ -891,7 +936,7 @@ const T = {
     defaults: { working_hours: 8, overtime_hours: 0, hourly_rate: 0, calculated_cost: 0, verification_status: 'pending' },
   },
   project_expenses: {
-    title: 'Project Expenses', access: 'projects',
+    title: 'Project Expenses', access: 'projects', readers: ['expenses'],
     cols: {
       expense_date: 'd', project_id: 'num', expense_category: 't', description: 'n', quantity: 'num', unit_rate: 'num',
       total_amount: 'num', supplier_name: 't', invoice_number: 't', payment_method: 't', payment_status: 't', receipt_path: 't',
@@ -1075,6 +1120,7 @@ export const GROUPS = {
   service: 'ERP Service',
   production: 'ERP Production',
   assets: 'ERP Assets',
+  expenses: 'ERP Expenses',
 };
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -1109,7 +1155,7 @@ export const SEED = {
       ['PROD_CODE', 'PRD'], ['WH', 'WH'], ['MOV', 'MOV'], ['ISS', 'ISS'], ['ADJ', 'ADJ'],
       ['JOURNAL_ENTRY', 'JV'], ['PAYMENT_VOUCHER', 'PV'], ['RECEIPT_VOUCHER', 'RV'], ['BANK_TXN', 'BT'], ['FIXED_ASSET', 'FA'],
       ['CUST', 'CST'], ['LEAD', 'LEAD'], ['SQ', 'SQ'], ['SO', 'SO'], ['SINV', 'INV'], ['RCPT', 'RCP'],
-      ['SHP', 'SHP'], ['LIFT', 'LFT'], ['AMC', 'AMC'], ['CALL', 'CALL'], ['PMV', 'PM'], ['BOM', 'BOM'], ['MFG', 'MFG'],
+      ['SHP', 'SHP'], ['LIFT', 'LFT'], ['AMC', 'AMC'], ['CALL', 'CALL'], ['PMV', 'PM'], ['BOM', 'BOM'], ['MFG', 'MFG'], ['EXPENSE', 'EXV'], ['EXPENSE_PAY', 'EPY'],
     ].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 5 })),
     // Projects use 4 digits, as in the server version (PROJ-0001)
     ...[['PROJ', 'PROJ'], ['PEST', 'EST'], ['PQUOT', 'PQ']].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 4 })),
@@ -1196,8 +1242,11 @@ export const SEED = {
     ['2140', 'Tax Payable', 'liability', 'tax', 3, 1, 'credit', 0, '2100'],
     ['2141', 'VAT Payable', 'liability', 'tax', 4, 0, 'credit', 1, '2140'],
     ['2142', 'VAT Recoverable Control', 'liability', 'tax', 4, 0, 'debit', 1, '2140'],
+    ['2134', 'Employee Reimbursements Payable', 'liability', 'accrued', 4, 0, 'credit', 1, '2130'],
+    ['2143', 'Corporate Tax Payable', 'liability', 'tax', 4, 0, 'credit', 1, '2140'],
     ['2150', 'Customer Deposits & Advances', 'liability', 'advance', 3, 0, 'credit', 1, '2100'],
     ['2160', 'Other Current Liabilities', 'liability', 'other_current', 3, 0, 'credit', 1, '2100'],
+    ['2170', 'Credit Card Payable', 'liability', 'other_current', 3, 0, 'credit', 1, '2100'],
     ['2200', 'Non-Current Liabilities', 'liability', 'non_current', 2, 1, 'credit', 0, '2000'],
     ['2210', 'Long-Term Loans', 'liability', 'loan', 3, 0, 'credit', 1, '2200'],
     ['2220', 'End of Service Benefits Provision', 'liability', 'provision', 3, 0, 'credit', 1, '2200'],
@@ -1222,6 +1271,11 @@ export const SEED = {
     ['5200', 'Freight & Logistics Cost', 'expense', 'cogs', 2, 0, 'debit', 1, '5000'],
     ['5300', 'Customs & Import Duties', 'expense', 'cogs', 2, 0, 'debit', 1, '5000'],
     ['5400', 'Direct Production Cost', 'expense', 'cogs', 2, 0, 'debit', 1, '5000'],
+    ['5500', 'Direct Project Costs', 'expense', 'direct_project', 2, 1, 'debit', 0, '5000'],
+    ['5510', 'Outsourced Manpower', 'expense', 'direct_project', 3, 0, 'debit', 1, '5500'],
+    ['5520', 'Project-Specific Tools', 'expense', 'direct_project', 3, 0, 'debit', 1, '5500'],
+    ['5530', 'Project Transportation', 'expense', 'direct_project', 3, 0, 'debit', 1, '5500'],
+    ['5540', 'Project Consumables', 'expense', 'direct_project', 3, 0, 'debit', 1, '5500'],
     ['5900', 'Purchase Returns', 'expense', 'contra_cogs', 2, 0, 'credit', 1, '5000'],
     ['6000', 'Operating Expenses', 'expense', 'opex', 1, 1, 'debit', 0, null],
     ['6100', 'Payroll Expenses', 'expense', 'payroll', 2, 1, 'debit', 0, '6000'],
@@ -1239,6 +1293,7 @@ export const SEED = {
     ['6250', 'Printing & Photocopying', 'expense', 'g_and_a', 3, 0, 'debit', 1, '6200'],
     ['6260', 'Postage & Courier', 'expense', 'g_and_a', 3, 0, 'debit', 1, '6200'],
     ['6270', 'Repairs & Maintenance', 'expense', 'g_and_a', 3, 0, 'debit', 1, '6200'],
+    ['6280', 'Software & Subscriptions', 'expense', 'g_and_a', 3, 0, 'debit', 1, '6200'],
     ['6300', 'Selling & Distribution', 'expense', 'selling', 2, 1, 'debit', 0, '6000'],
     ['6310', 'Advertising & Marketing', 'expense', 'selling', 3, 0, 'debit', 1, '6300'],
     ['6320', 'Sales Commissions', 'expense', 'selling', 3, 0, 'debit', 1, '6300'],
@@ -1261,11 +1316,37 @@ export const SEED = {
     ['6640', 'Travel & Accommodation', 'expense', 'other', 3, 0, 'debit', 1, '6600'],
     ['6650', 'Entertainment & Hospitality', 'expense', 'other', 3, 0, 'debit', 1, '6600'],
     ['6660', 'Miscellaneous Expenses', 'expense', 'other', 3, 0, 'debit', 1, '6600'],
+    ['6700', 'Employee Expenses', 'expense', 'employee', 2, 1, 'debit', 0, '6000'],
+    ['6710', 'Visa & Immigration', 'expense', 'employee', 3, 0, 'debit', 1, '6700'],
+    ['6720', 'Employee Insurance', 'expense', 'employee', 3, 0, 'debit', 1, '6700'],
+    ['6730', 'Uniforms', 'expense', 'employee', 3, 0, 'debit', 1, '6700'],
+    ['6740', 'Staff Food', 'expense', 'employee', 3, 0, 'debit', 1, '6700'],
+    ['6750', 'Staff Accommodation', 'expense', 'employee', 3, 0, 'debit', 1, '6700'],
+    ['6800', 'HSE & Safety', 'expense', 'hse', 2, 1, 'debit', 0, '6000'],
+    ['6810', 'PPE', 'expense', 'hse', 3, 0, 'debit', 1, '6800'],
+    ['6820', 'Safety Shoes', 'expense', 'hse', 3, 0, 'debit', 1, '6800'],
+    ['6830', 'Safety Helmets', 'expense', 'hse', 3, 0, 'debit', 1, '6800'],
+    ['6840', 'Safety Harnesses', 'expense', 'hse', 3, 0, 'debit', 1, '6800'],
+    ['6850', 'Safety Training', 'expense', 'hse', 3, 0, 'debit', 1, '6800'],
+    ['6860', 'Safety Certifications', 'expense', 'hse', 3, 0, 'debit', 1, '6800'],
+    ['6900', 'Technical Training', 'expense', 'training', 2, 1, 'debit', 0, '6000'],
+    ['6910', 'Product Training', 'expense', 'training', 3, 0, 'debit', 1, '6900'],
+    ['6920', 'Manufacturer Training', 'expense', 'training', 3, 0, 'debit', 1, '6900'],
+    ['6930', 'Technical Certifications', 'expense', 'training', 3, 0, 'debit', 1, '6900'],
+    ['6950', 'Vehicle Expenses', 'expense', 'vehicle', 2, 1, 'debit', 0, '6000'],
+    ['6951', 'Fuel', 'expense', 'vehicle', 3, 0, 'debit', 1, '6950'],
+    ['6952', 'Vehicle Repairs', 'expense', 'vehicle', 3, 0, 'debit', 1, '6950'],
+    ['6953', 'Vehicle Maintenance', 'expense', 'vehicle', 3, 0, 'debit', 1, '6950'],
+    ['6954', 'Salik (Road Tolls)', 'expense', 'vehicle', 3, 0, 'debit', 1, '6950'],
+    ['6955', 'Parking', 'expense', 'vehicle', 3, 0, 'debit', 1, '6950'],
+    ['6990', 'Corporate Tax Expense', 'expense', 'tax', 2, 0, 'debit', 1, '6000'],
   ].map(([account_code, account_name, account_type, account_subtype, level, is_header, normal_balance, allow_direct_posting, parent_code]) => ({
     account_code, account_name, account_type, account_subtype, level, is_header, normal_balance, allow_direct_posting, parent_code,
     is_bank_account: ['1121', '1122', '1123'].includes(account_code) ? 1 : 0,
     is_cash_account: ['1111', '1112'].includes(account_code) ? 1 : 0,
   })),
+
+  expense_categories: CATEGORY_SEED,
 
   tax_rates: [
     { tax_code: 'VAT5', tax_name: 'UAE VAT 5%', tax_type: 'vat', rate: 5, coa_tax_account_code: '2141' },

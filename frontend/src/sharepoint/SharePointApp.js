@@ -37,6 +37,10 @@ import ProjectManagementPage from '../pages/project/ProjectManagementPage';
 import CompanySettingsPage from '../pages/settings/CompanySettingsPage';
 import ProductionPage from '../pages/production/ProductionPage';
 import AssetPage from '../pages/assets/AssetPage';
+import ExpensesPage from '../pages/expenses/ExpensesPage';
+import OutstandingPage from '../pages/expenses/OutstandingPage';
+import ExpenseReportsPage from '../pages/expenses/ExpenseReportsPage';
+import ExpenseCategoriesPage from '../pages/expenses/ExpenseCategoriesPage';
 import ServiceDashboardPage from '../pages/service/ServiceDashboardPage';
 import LiftsPage from '../pages/service/LiftsPage';
 import ContractsPage from '../pages/service/ContractsPage';
@@ -73,7 +77,7 @@ export function SetupScreen({ onDone, again = false }) {
     return (
       <Message title="The ERP is not set up on this site yet">
         A site owner needs to open this page once and click <b>Set up ERP lists</b>. After that, people in the
-        ERP groups (<b>{GROUPS.managers}</b>, <b>{GROUPS.staff}</b>, <b>{GROUPS.purchase}</b>, <b>{GROUPS.stores}</b>, <b>{GROUPS.finance}</b>, <b>{GROUPS.sales}</b>, <b>{GROUPS.logistics}</b>, <b>{GROUPS.projects}</b>, <b>{GROUPS.service}</b>, <b>{GROUPS.production}</b>, <b>{GROUPS.assets}</b>) can use the ERP here.
+        ERP groups (<b>{GROUPS.managers}</b>, <b>{GROUPS.staff}</b>, <b>{GROUPS.purchase}</b>, <b>{GROUPS.stores}</b>, <b>{GROUPS.finance}</b>, <b>{GROUPS.sales}</b>, <b>{GROUPS.logistics}</b>, <b>{GROUPS.projects}</b>, <b>{GROUPS.service}</b>, <b>{GROUPS.production}</b>, <b>{GROUPS.assets}</b>, <b>{GROUPS.expenses}</b>) can use the ERP here.
       </Message>
     );
   }
@@ -94,7 +98,7 @@ export function SetupScreen({ onDone, again = false }) {
       <ul style={{ margin: '0 0 12px 18px', padding: 0 }}>
         <li>the ERP lists (employees, attendance, leave, payroll, …) and the <b>ERP Files</b> library</li>
         <li>SharePoint groups: <b>{GROUPS.managers}</b> (HR including payroll), <b>{GROUPS.staff}</b> (HR without payroll),
-          {' '}<b>{GROUPS.purchase}</b> (purchasing), <b>{GROUPS.stores}</b> (stock and warehouses), <b>{GROUPS.finance}</b> (accounts), <b>{GROUPS.sales}</b> (customers and sales), <b>{GROUPS.logistics}</b> (shipments), <b>{GROUPS.projects}</b> (installation projects), <b>{GROUPS.service}</b> (lift maintenance and breakdowns), <b>{GROUPS.production}</b> (workshop) and <b>{GROUPS.assets}</b> (fixed asset register)</li>
+          {' '}<b>{GROUPS.purchase}</b> (purchasing), <b>{GROUPS.stores}</b> (stock and warehouses), <b>{GROUPS.finance}</b> (accounts), <b>{GROUPS.sales}</b> (customers and sales), <b>{GROUPS.logistics}</b> (shipments), <b>{GROUPS.projects}</b> (installation projects), <b>{GROUPS.service}</b> (lift maintenance and breakdowns), <b>{GROUPS.production}</b> (workshop), <b>{GROUPS.assets}</b> (fixed asset register) and <b>{GROUPS.expenses}</b> (expense entry)</li>
         <li>list permissions so each group only opens its own ERP data, and the site owners can open everything</li>
       </ul>
       <p style={{ margin: '0 0 16px' }}>It takes a few minutes and is safe to run again; existing data is kept.</p>
@@ -131,6 +135,7 @@ function NoAccess({ user }) {
         <li><b>{GROUPS.production}</b>: workshop: bills of materials and production orders</li>
         <li><b>{GROUPS.service}</b>: lift register, maintenance contracts, maintenance visits, breakdown calls, inspections</li>
         <li><b>{GROUPS.assets}</b>: fixed asset register and asset maintenance (Finance also posts depreciation and disposals)</li>
+        <li><b>{GROUPS.expenses}</b>: enter classified expenses and submit them; Finance approves, posts, pays and runs the P&amp;L and Balance Sheet</li>
       </ul>
     </Message>
   );
@@ -171,6 +176,8 @@ const erpRoutes = [
   ['/project', ProjectsWithMenu, 'PROJ_EST'],
   ['/production/orders', ProductionPage, 'PROD_ORD'], ['/production/bom', ProductionPage, 'PROD_BOM'],
   ['/assets', AssetPage, 'ASSET_REG'],
+  ['/expenses', ExpensesPage, 'EXP_ENTRY'], ['/expenses/outstanding', OutstandingPage, 'EXP_PAY'],
+  ['/expenses/reports', ExpenseReportsPage, 'EXP_RPT'], ['/expenses/categories', ExpenseCategoriesPage, 'EXP_CAT'],
   ['/service/dashboard', ServiceDashboardPage, 'SERVICE'], ['/service/calls', CallsPage, 'SRV_CALL'],
   ['/service/visits', VisitsPage, 'SRV_PM'], ['/service/contracts', ContractsPage, 'SRV_AMC'],
   ['/service/lifts', LiftsPage, 'SRV_LIFT'], ['/service/inspections', InspectionsPage, 'SRV_INSP'],

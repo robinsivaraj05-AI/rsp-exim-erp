@@ -117,6 +117,16 @@ const menuItems = [
       { code: 'FIN_RPT',  label: 'Financial Reports',   icon: 'BarChart2',    path: '/finance/reports' },
     ]
   },
+  {
+    // Expense classification: only in the SharePoint version
+    code: 'EXPENSES', label: 'Expenses', icon: 'Receipt', sharePointOnly: true,
+    children: [
+      { code: 'EXP_ENTRY', label: 'Expense Entries',       icon: 'Receipt',      path: '/expenses' },
+      { code: 'EXP_PAY',   label: 'Outstanding & Dues',    icon: 'TrendingDown', path: '/expenses/outstanding' },
+      { code: 'EXP_RPT',   label: 'P&L / Balance Sheet',   icon: 'PieChart',     path: '/expenses/reports' },
+      { code: 'EXP_CAT',   label: 'Expense Classes',       icon: 'BookOpen',     path: '/expenses/categories' },
+    ]
+  },
   { code: 'ASSET_REG', label: 'Asset Management', icon: 'Landmark', path: '/assets' },
 
   { type: 'section', label: 'Administration' },
@@ -264,6 +274,8 @@ const MenuItem = ({ item, hasPermission, isSuperAdmin, collapsed, onMobileClose 
             <NavLink
               key={`${child.code}-${i}`}
               to={child.path}
+              // a parent path (/expenses) is active only on itself when its sub-pages are in the menu too
+              end={item.children.some((c) => c.path?.startsWith(`${child.path}/`))}
               className={({ isActive }) => `sidebar-nav-item${isActive ? ' active' : ''}`}
               style={{ paddingLeft: '34px', fontSize: '12.5px', margin: '1px 8px' }}
               onClick={onMobileClose}

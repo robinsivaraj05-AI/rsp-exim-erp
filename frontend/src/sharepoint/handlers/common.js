@@ -91,6 +91,12 @@ async function search({ db, query, user }) {
       .filter((x) => [x.asset_code, x.asset_name, x.serial_no].some((v) => like(v, q))).slice(0, 5)
       .map((x) => ({ id: x.id, type: 'asset', title: `${x.asset_code} · ${x.asset_name}`, subtitle: `Asset · ${x.asset_category || ''} · ${x.status}`, link: '/assets' })));
   }
+  if (may(user, 'EXP_ENTRY')) {
+    const all = user.roleCode === 'SUPER_ADMIN' || user.permissions?.EXP_ENTRY?.approve === true;
+    results.push(...(await db.all('expense_entries'))
+      .filter((x) => (all || x.created_by === user.id) && [x.expense_no, x.description, x.payee_name, x.invoice_no].some((v) => like(v, q))).slice(0, 5)
+      .map((x) => ({ id: x.id, type: 'expense', title: `${x.expense_no} · ${x.description}`, subtitle: `Expense · ${x.payee_name || x.employee_name || ''} · AED ${Number(x.total_amount || 0).toFixed(2)} · ${x.status}`, link: '/expenses' })));
+  }
   if (may(user, 'SRV_LIFT')) {
     results.push(...(await db.all('lifts'))
       .filter((x) => [x.unit_code, x.building_name, x.serial_number].some((v) => like(v, q))).slice(0, 5)

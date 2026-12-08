@@ -37,7 +37,7 @@ const ACCOUNTS = {
   Vehicles: ['1214', '1224', '6540'],
 };
 const DEFAULT_ACCOUNTS = ['1215', '1225', '6550']; // Plant & Machinery
-const accountCodes = (category) => ACCOUNTS[category] || DEFAULT_ACCOUNTS;
+export const accountCodes = (category) => ACCOUNTS[category] || DEFAULT_ACCOUNTS;
 
 // 'YYYY-MM-01' n months after the month of a date
 function monthStart(date, n = 0) {

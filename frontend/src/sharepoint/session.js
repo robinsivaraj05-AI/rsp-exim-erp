@@ -19,6 +19,8 @@
 //                       installation stages, progress, invoices, closure
 //   ERP Production    → bills of materials and production orders (issuing
 //                       materials and receiving finished goods)
+//   ERP Expenses      → enter and submit expenses (Finance approves, posts
+//                       and pays them)
 //   ERP Assets        → fixed asset register and maintenance log (Finance
 //                       posts depreciation and disposals)
 //   ERP Service       → lift register, maintenance contracts (AMC), visits,
@@ -37,6 +39,7 @@ const SALES_MODULES = ['SALES', 'SALES_CUST', 'SALES_CRM', 'SALES_QT', 'SALES_SO
 const LOGISTICS_MODULES = ['LOGISTICS', 'LOG_IMP'];
 const PRODUCTION_MODULES = ['PRODUCTION', 'PROD_ORD', 'PROD_BOM'];
 const ASSET_MODULES = ['ASSET_REG', 'ASSET_DEP'];
+const EXPENSE_MODULES = ['EXPENSES', 'EXP_ENTRY', 'EXP_PAY', 'EXP_RPT', 'EXP_CAT'];
 const SERVICE_MODULES = ['SERVICE', 'SRV_LIFT', 'SRV_AMC', 'SRV_PM', 'SRV_CALL', 'SRV_INSP', 'SRV_BILL'];
 const PROJECT_MODULES = ['PROJ', 'PROJ_EST', 'PROJ_QUOT', 'PROJ_EXEC', 'PROJ_ALLOC', 'PROJ_EXP', 'PROJ_CTRL', 'PROJ_CLOSE', 'PROJ_RPT'];
 
@@ -52,7 +55,7 @@ export function permissionsFor({ isOwner, groups }) {
   const perms = {};
   const inGroup = (g) => groups.includes(g);
   if (isOwner) {
-    grant(perms, [...HR_MODULES, ...PURCHASE_MODULES, ...INVENTORY_MODULES, ...FINANCE_MODULES, ...SALES_MODULES, ...LOGISTICS_MODULES, ...PROJECT_MODULES, ...SERVICE_MODULES, ...PRODUCTION_MODULES, ...ASSET_MODULES, 'SETTINGS', 'SETTINGS_COMP'], ALL);
+    grant(perms, [...HR_MODULES, ...PURCHASE_MODULES, ...INVENTORY_MODULES, ...FINANCE_MODULES, ...SALES_MODULES, ...LOGISTICS_MODULES, ...PROJECT_MODULES, ...SERVICE_MODULES, ...PRODUCTION_MODULES, ...ASSET_MODULES, ...EXPENSE_MODULES, 'SETTINGS', 'SETTINGS_COMP'], ALL);
     return perms;
   }
   if (inGroup(GROUPS.managers)) grant(perms, HR_MODULES, ALL);
@@ -95,14 +98,21 @@ export function permissionsFor({ isOwner, groups }) {
     grant(perms, ['ASSET_DEP'], VIEW);
   }
   if (inGroup(GROUPS.finance)) grant(perms, ASSET_MODULES, ALL);
+  // Expenses: staff and project engineers enter and submit; Finance
+  // approves and posts, pays, voids, keeps the categories and the reports
+  if (inGroup(GROUPS.expenses) || inGroup(GROUPS.projects)) {
+    grant(perms, ['EXPENSES', 'EXP_CAT'], VIEW);
+    grant(perms, ['EXP_ENTRY'], { ...WORK, approve: false });
+  }
+  if (inGroup(GROUPS.finance)) grant(perms, EXPENSE_MODULES, ALL);
   return perms;
 }
 
 export function roleOf({ isOwner, groups }) {
   if (isOwner) return { roleCode: 'SP_OWNER', roleName: 'Site owner' };
-  const mine = [GROUPS.managers, GROUPS.staff, GROUPS.purchase, GROUPS.stores, GROUPS.finance, GROUPS.sales, GROUPS.logistics, GROUPS.projects, GROUPS.service, GROUPS.production, GROUPS.assets].filter((g) => groups.includes(g));
+  const mine = [GROUPS.managers, GROUPS.staff, GROUPS.purchase, GROUPS.stores, GROUPS.finance, GROUPS.sales, GROUPS.logistics, GROUPS.projects, GROUPS.service, GROUPS.production, GROUPS.assets, GROUPS.expenses].filter((g) => groups.includes(g));
   if (!mine.length) return { roleCode: 'NONE', roleName: 'No ERP access' };
-  const code = { [GROUPS.managers]: 'HR_MANAGER', [GROUPS.staff]: 'HR_STAFF', [GROUPS.purchase]: 'PURCHASE', [GROUPS.stores]: 'STORES', [GROUPS.finance]: 'FINANCE', [GROUPS.sales]: 'SALES', [GROUPS.logistics]: 'LOGISTICS', [GROUPS.projects]: 'PROJECTS', [GROUPS.service]: 'SERVICE', [GROUPS.production]: 'PRODUCTION', [GROUPS.assets]: 'ASSETS' };
+  const code = { [GROUPS.managers]: 'HR_MANAGER', [GROUPS.staff]: 'HR_STAFF', [GROUPS.purchase]: 'PURCHASE', [GROUPS.stores]: 'STORES', [GROUPS.finance]: 'FINANCE', [GROUPS.sales]: 'SALES', [GROUPS.logistics]: 'LOGISTICS', [GROUPS.projects]: 'PROJECTS', [GROUPS.service]: 'SERVICE', [GROUPS.production]: 'PRODUCTION', [GROUPS.assets]: 'ASSETS', [GROUPS.expenses]: 'EXPENSES' };
   return { roleCode: code[mine[0]], roleName: mine.join(', ') };
 }
 

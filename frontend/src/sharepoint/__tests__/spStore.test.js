@@ -35,7 +35,7 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   const finance = mock.groups.get('ERP Finance');
   expect([...mock.lists.get('ERP Purchase Orders').roles].sort()).toEqual([3, purchase, stores, finance].sort());
   const sales = mock.groups.get('ERP Sales');
-  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance, sales, mock.groups.get('ERP Logistics'), mock.groups.get('ERP Projects'), mock.groups.get('ERP Service'), mock.groups.get('ERP Production'), mock.groups.get('ERP Assets')].sort());
+  expect([...mock.lists.get('ERP Document Numbers').roles].sort()).toEqual([3, managers, staff, purchase, stores, finance, sales, mock.groups.get('ERP Logistics'), mock.groups.get('ERP Projects'), mock.groups.get('ERP Service'), mock.groups.get('ERP Production'), mock.groups.get('ERP Assets'), mock.groups.get('ERP Expenses')].sort());
   // Sales lists: Sales + Finance; Sales may read products but not change them
   const serviceGroup = mock.groups.get('ERP Service');
   expect([...mock.lists.get('ERP Sales Invoices').roles].sort()).toEqual([3, sales, finance, serviceGroup].sort());
@@ -67,7 +67,16 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   expect(mock.lists.get('ERP Shipping Lines').fields.has('name_x')).toBe(true);
   // Project lists: Projects + Finance; Projects reads the staff directory and attendance, not employees
   const projectsGroup = mock.groups.get('ERP Projects');
-  expect([...mock.lists.get('ERP Projects').roles].sort()).toEqual([3, projectsGroup, finance, mock.groups.get('ERP Service')].sort());
+  const expensesGroup = mock.groups.get('ERP Expenses');
+  expect([...mock.lists.get('ERP Projects').roles].sort()).toEqual([3, projectsGroup, finance, mock.groups.get('ERP Service'), expensesGroup].sort());
+  // Expense lists: Expenses + Finance + Projects; categories kept by Finance; Expenses reads suppliers, customers, projects and staff names
+  expect([...mock.lists.get('ERP Expense Entries').roles].sort()).toEqual([3, expensesGroup, finance, projectsGroup].sort());
+  expect(mock.lists.get('ERP Expense Categories').roleDefs.get(expensesGroup)).toBe(1073741826);
+  expect(mock.lists.get('ERP Expense Categories').roleDefs.get(finance)).toBe(1073741827);
+  expect(mock.lists.get('ERP Expense Categories').items).toHaveLength(41);
+  for (const l of ['ERP Suppliers', 'ERP Customers', 'ERP Staff Directory', 'ERP Project Expenses']) expect(mock.lists.get(l).roleDefs.get(expensesGroup)).toBe(1073741826);
+  expect(mock.lists.get('ERP Journal Entries').roles.has(expensesGroup)).toBe(false);
+  expect(mock.lists.get('ERP Employees').roles.has(expensesGroup)).toBe(false);
   expect(mock.lists.get('ERP Staff Directory').roleDefs.get(projectsGroup)).toBe(1073741826);
   expect(mock.lists.get('ERP Attendance').roleDefs.get(projectsGroup)).toBe(1073741826);
   expect(mock.lists.get('ERP Employees').roles.has(projectsGroup)).toBe(false);
@@ -76,7 +85,7 @@ test('setup creates every list, column, index, group, permission and seed', asyn
   // Ledger: Finance + HR Managers (payroll posts journals); the rest of Finance: Finance only
   expect([...mock.lists.get('ERP Journal Entries').roles].sort()).toEqual([3, finance, managers].sort());
   expect([...mock.lists.get('ERP Bank Accounts').roles].sort()).toEqual([3, finance].sort());
-  expect(mock.lists.get('ERP Chart of Accounts').items).toHaveLength(111);
+  expect(mock.lists.get('ERP Chart of Accounts').items).toHaveLength(144);
   expect(mock.lists.get('ERP Fiscal Periods').items).toHaveLength(12);
   expect(mock.lists.get('ERP Warehouses').items).toHaveLength(3);
   expect(mock.lists.get('ERP Product Categories').items).toHaveLength(6);

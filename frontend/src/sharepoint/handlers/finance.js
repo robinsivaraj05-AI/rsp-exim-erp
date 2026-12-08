@@ -313,7 +313,7 @@ async function getProfitAndLoss({ db, query }) {
   const posting = accounts.filter((a) => num(a.allow_direct_posting) === 1).sort(byCode);
   const revenue = posting.filter((a) => a.account_type === 'revenue').map(item);
   const expenses = posting.filter((a) => a.account_type === 'expense').map(item);
-  const isCogs = (r) => ['cogs', 'contra_cogs'].includes(r.account_subtype);
+  const isCogs = (r) => ['cogs', 'contra_cogs', 'direct_project'].includes(r.account_subtype);
   const cogs = expenses.filter(isCogs), opex = expenses.filter((r) => !isCogs(r));
   const totalRevenue = total(revenue), totalCOGS = total(cogs), totalOpex = total(opex);
   const grossProfit = round2(totalRevenue - totalCOGS), netProfit = round2(grossProfit - totalOpex);

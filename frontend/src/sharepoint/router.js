@@ -18,6 +18,7 @@ import projects from './handlers/projects';
 import service from './handlers/service';
 import production from './handlers/production';
 import assets from './handlers/assets';
+import expenses from './handlers/expenses';
 import { HttpError } from './core';
 
 const R = [
@@ -337,6 +338,27 @@ const R = [
   ['GET', '/assets/:id/maintenance', 'ASSET_REG', 'view', assets.getMaintenance],
   ['POST', '/assets/:id/maintenance', 'ASSET_REG', 'create', assets.addMaintenance],
   ['DELETE', '/assets/:id/maintenance/:mid', 'ASSET_REG', 'edit', assets.deleteMaintenance],
+
+  // Expense classification: staff enter and submit; Finance approves, posts, pays and voids
+  ['GET', '/expenses/lookups', 'EXP_ENTRY', 'view', expenses.getLookups],
+  ['GET', '/expenses/categories', 'EXP_CAT', 'view', expenses.getCategories],
+  ['POST', '/expenses/categories', 'EXP_CAT', 'create', expenses.createCategory],
+  ['PUT', '/expenses/categories/:id', 'EXP_CAT', 'edit', expenses.updateCategory],
+  ['GET', '/expenses/outstanding', 'EXP_PAY', 'view', expenses.getOutstanding],
+  ['GET', '/expenses/reports/monthly', 'EXP_RPT', 'view', expenses.getMonthly],
+  ['GET', '/expenses/reports/profit-loss', 'EXP_RPT', 'view', expenses.getProfitAndLoss],
+  ['GET', '/expenses/reports/balance-sheet', 'EXP_RPT', 'view', expenses.getBalanceSheet],
+  ['GET', '/expenses/reports/projects', 'EXP_RPT', 'view', expenses.getProjectProfitability],
+  ['GET', '/expenses', 'EXP_ENTRY', 'view', expenses.getEntries],
+  ['POST', '/expenses', 'EXP_ENTRY', 'create', expenses.createEntry],
+  ['GET', '/expenses/:id', 'EXP_ENTRY', 'view', expenses.getEntry],
+  ['PUT', '/expenses/:id', 'EXP_ENTRY', 'edit', expenses.updateEntry],
+  ['DELETE', '/expenses/:id', 'EXP_ENTRY', 'edit', expenses.deleteEntry],
+  ['POST', '/expenses/:id/submit', 'EXP_ENTRY', 'edit', expenses.submitEntry],
+  ['POST', '/expenses/:id/reject', 'EXP_ENTRY', 'approve', expenses.rejectEntry],
+  ['POST', '/expenses/:id/post', 'EXP_ENTRY', 'approve', expenses.postEntry],
+  ['POST', '/expenses/:id/pay', 'EXP_PAY', 'create', expenses.payEntry],
+  ['POST', '/expenses/:id/void', 'EXP_ENTRY', 'approve', expenses.voidEntry],
 
   // Lift service (SharePoint version only)
   ['GET', '/service/dashboard', 'SERVICE', 'view', service.getServiceDashboard],

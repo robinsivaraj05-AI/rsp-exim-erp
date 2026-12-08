@@ -8,7 +8,9 @@ import logistics from './handlers/logistics';
 import projects from './handlers/projects';
 import service, { addMonths } from './handlers/service';
 import production from './handlers/production';
-import assets from './handlers/assets';
+import assets, { accountCodes } from './handlers/assets';
+import { writeJournal, accountIdByCode } from './handlers/ledger';
+import expenses from './handlers/expenses';
 import { addMovement } from './handlers/stock';
 import { today, addDays } from './core';
 
@@ -48,6 +50,7 @@ export async function seedDemoData(db) {
   await seedProductionDemo(db);
   await seedServiceDemo(db);
   await seedAssetsDemo(db);
+  await seedExpensesDemo(db);
 }
 
 // Suppliers, products, an approved and received order, and an issue slip,
@@ -385,6 +388,19 @@ export async function seedAssetsDemo(db) {
   const cutter = await add({ asset_name: 'CNC plasma cutting table 1.5 × 3 m', asset_category: 'Machinery & Equipment', purchase_date: '2023-09-01', purchase_cost: 185000, salvage_value: 15000, useful_life_years: 10, location: 'Workshop', department: 'Production', serial_no: 'PCT-3015-0042', supplier_id: sup(0), purchase_ref: 'PO-WS-2023-07' });
   await add({ asset_name: 'Engineering laptops (6)', asset_category: 'Computer & IT Equipment', purchase_date: '2025-10-05', purchase_cost: 24000, useful_life_years: 3, location: 'Head office', department: 'Projects', warranty_expiry: addDays(today(), 45) });
   await add({ asset_name: 'Office furniture – head office', asset_category: 'Furniture & Fixtures', purchase_date: '2022-02-01', purchase_cost: 38000, salvage_value: 2000, useful_life_years: 7, location: 'Head office' });
+  // The register does not post purchases (they come through Purchase or Expenses):
+  // book the demo assets' cost against share capital, so the Balance Sheet reads right
+  const capital = await accountIdByCode(db, '3100');
+  for (const a of await db.all('fixed_assets')) {
+    await writeJournal(db, user, {
+      entry_date: a.purchase_date, entry_type: 'opening', reference_type: 'fixed_asset', reference_id: a.id, reference_no: a.asset_code,
+      description: `Opening balance: ${a.asset_name}`, status: 'posted',
+      lines: [
+        { account_id: await accountIdByCode(db, accountCodes(a.asset_category)[0]), description: a.asset_name, debit_amount: a.purchase_cost, credit_amount: 0 },
+        { account_id: capital, description: 'Capital introduced', debit_amount: 0, credit_amount: a.purchase_cost },
+      ],
+    });
+  }
   const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
   await call(assets.runBulkDepreciation, { period: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` });
   const maint = (a, f) => call(assets.addMaintenance, f, { id: a.id });
@@ -392,4 +408,77 @@ export async function seedAssetsDemo(db) {
   await maint(van, { maintenance_date: '2026-11-02', maintenance_type: 'corrective', description: 'Replaced alternator', cost: 1200, vendor: 'Al Futtaim Service' });
   await maint(kit, { maintenance_date: '2026-01-12', maintenance_type: 'calibration', description: 'Annual calibration of vibration analyser and tachometer', cost: 950, vendor: 'Dubai Calibration Lab', next_due_date: '2027-01-12' });
   await maint(cutter, { maintenance_date: '2026-10-15', maintenance_type: 'preventive', description: 'Torch consumables and rail lubrication', cost: 620, performed_by: 'Workshop technician', next_due_date: '2027-01-15' });
+}
+
+// Classified expenses over the last months: posted, paid, owed and waiting
+// for approval, entered through the same handlers the screens use
+export async function seedExpensesDemo(db) {
+  const user = { id: 1, username: 'owner@example.com', fullName: 'Site owner', roleCode: 'SUPER_ADMIN' };
+  const call = (fn, body = {}, params = {}) => fn({ db, body, params, query: {}, user });
+  const cats = new Map((await db.all('expense_categories')).map((c) => [c.code, c.id]));
+  const staff = (await db.all('staff_directory')).sort((a, b) => a.id - b.id);
+  const emp = (i) => staff[i % Math.max(staff.length, 1)]?.employee_id || null;
+  const projects = (await db.all('projects')).filter((p) => p.status !== 'cancelled').sort((a, b) => a.id - b.id);
+  const proj = (i) => projects[i % Math.max(projects.length, 1)]?.id || null;
+  const suppliers = (await db.all('suppliers')).sort((a, b) => a.id - b.id);
+  const sup = (i) => suppliers[i % Math.max(suppliers.length, 1)]?.id || null;
+  const bank = (await db.all('bank_accounts')).sort((a, b) => a.id - b.id)[0]?.id || null;
+  const t = today();
+  // A day in a month n months back, never after today
+  const day = (n, d) => {
+    const x = new Date(`${t}T00:00:00`); x.setDate(1); x.setMonth(x.getMonth() - n);
+    const v = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    return v > t ? t : v;
+  };
+  const vat = (a) => Math.round(a * 5) / 100;
+  // Petty cash float drawn from the bank
+  const [pc, bk] = [await accountIdByCode(db, '1111'), await accountIdByCode(db, '1121')];
+  await writeJournal(db, user, {
+    entry_date: day(3, 1), entry_type: 'transfer', reference_type: 'demo', description: 'Petty cash float', status: 'posted',
+    lines: [{ account_id: pc, description: 'Petty cash float', debit_amount: 5000, credit_amount: 0 }, { account_id: bk, description: 'Petty cash float', debit_amount: 0, credit_amount: 5000 }],
+  });
+  const add = async (code, f, { post = true, pay = false } = {}) => {
+    if (!cats.get(code) || (f.project_id === null && code.startsWith('DPC'))) return null;
+    const r = await call(expenses.createEntry, { category_id: cats.get(code), submit: true, ...f, ...(f.payment_mode === 'bank' ? { bank_account_id: bank } : {}) });
+    const id = r.data.id;
+    if (post) await call(expenses.postEntry, f.payment_mode === 'bank' ? { bank_account_id: bank } : {}, { id });
+    if (pay) await call(expenses.payEntry, { payment_date: f.expense_date > day(0, 5) ? f.expense_date : day(0, 5), payment_mode: bank ? 'bank' : 'cash', bank_account_id: bank, ...(pay === true ? {} : { amount: pay }) }, { id });
+    return id;
+  };
+  for (const n of [3, 2, 1, 0]) {
+    // Every month: rent, internet, utilities, fuel, Salik and site manpower
+    await add('ADM-RENT', { expense_date: day(n, 1), description: 'Office and workshop rent', amount: 18000, payee_name: 'Al Quoz Properties', invoice_no: `RENT-${day(n, 1).slice(0, 7)}`, payment_mode: 'bank' });
+    await add('ADM-NET', { expense_date: day(n, 4), description: 'Office internet and phone lines', amount: 1450, vat_amount: vat(1450), payee_name: 'du', invoice_no: `DU-${day(n, 4).slice(0, 7)}`, payment_mode: 'bank' });
+    await add('ADM-UTIL', { expense_date: day(n, 6), description: 'DEWA electricity and water', amount: 2300 + n * 140, vat_amount: vat(2300 + n * 140), payee_name: 'DEWA', invoice_no: `DEWA-${day(n, 6).slice(0, 7)}`, payment_mode: 'bank' });
+    await add('VEH-FUEL', { expense_date: day(n, 3), description: 'Fuel card top-up, service vans', amount: 2600 + n * 75, vat_amount: vat(2600 + n * 75), payee_name: 'ENOC', payment_mode: 'credit_card' });
+    await add('VEH-SALIK', { expense_date: day(n, 2), description: 'Salik tag recharge', amount: 500, payee_name: 'RTA Salik', payment_mode: 'credit_card' });
+    await add('DPC-MAN', { expense_date: day(n, 7), description: 'Outsourced installers (helpers), monthly', amount: 9600 + n * 400, vat_amount: vat(9600 + n * 400), supplier_id: sup(0), invoice_no: `MP-${day(n, 7).slice(0, 7)}`, project_id: proj(n), payment_mode: 'credit' }, { pay: n > 0 });
+  }
+  // Direct project costs
+  await add('DPC-TRN', { expense_date: day(2, 12), description: 'Crane hire and transport of lift machine to site', amount: 3800, vat_amount: vat(3800), payee_name: 'Emirates Crane Services', invoice_no: 'ECS-2211', project_id: proj(0), payment_mode: 'bank' });
+  await add('DPC-CON', { expense_date: day(1, 9), description: 'Anchor bolts, grout and welding rods', amount: 1240, vat_amount: vat(1240), payee_name: 'Dragon Mart Hardware', project_id: proj(1), payment_mode: 'petty_cash' });
+  await add('DPC-TOOL', { expense_date: day(0, 2), description: 'Rail alignment gauge for this shaft', amount: 2150, vat_amount: vat(2150), supplier_id: sup(1), invoice_no: 'GLC-5521', project_id: proj(0), payment_mode: 'credit' });
+  // Employee expenses
+  await add('EMP-VISA', { expense_date: day(2, 18), description: 'Employment visa renewal and Emirates ID', amount: 3450, employee_id: emp(3), payee_name: 'GDRFA / ICP', payment_mode: 'bank' });
+  await add('EMP-INS', { expense_date: day(1, 20), description: 'Medical insurance renewal', amount: 2900, vat_amount: vat(2900), employee_id: emp(2), payee_name: 'Orient Insurance', payment_mode: 'bank' });
+  await add('EMP-UNI', { expense_date: day(1, 22), description: 'Technician uniforms (20 sets)', amount: 2400, vat_amount: vat(2400), payee_name: 'Uniform House', payment_mode: 'credit_card' });
+  await add('EMP-FOOD', { expense_date: day(0, 3), description: 'Site team lunch during weekend shutdown work', amount: 380, vat_amount: vat(380), employee_id: emp(1), payment_mode: 'employee' });
+  await add('EMP-ACC', { expense_date: day(1, 1), description: 'Labour accommodation, Sonapur', amount: 7500, payee_name: 'Sonapur Labour Camp', payment_mode: 'bank' });
+  // HSE & Safety and technical training
+  await add('HSE-HARN', { expense_date: day(2, 8), description: 'Full body harnesses with shock absorbers (10)', amount: 3200, vat_amount: vat(3200), supplier_id: sup(2), invoice_no: 'SAF-0981', payment_mode: 'credit' }, { pay: 1680 });
+  await add('HSE-SHOE', { expense_date: day(1, 14), description: 'Safety shoes S3 (15 pairs)', amount: 2250, vat_amount: vat(2250), payee_name: 'Safety First Trading', payment_mode: 'cash' });
+  await add('HSE-HELM', { expense_date: day(1, 14), description: 'Helmets with chin straps (20)', amount: 900, vat_amount: vat(900), payee_name: 'Safety First Trading', invoice_no: 'SFT-1188', payment_mode: 'cash' });
+  await add('HSE-TRN', { expense_date: day(0, 1), description: 'Working at height training, 12 technicians', amount: 4200, vat_amount: vat(4200), payee_name: 'HSE Academy Dubai', payment_mode: 'bank' });
+  await add('TRN-MFR', { expense_date: day(2, 25), description: 'Manufacturer training: controller commissioning', amount: 6000, vat_amount: vat(6000), employee_id: emp(4), payee_name: 'Lift controller OEM', payment_mode: 'bank' });
+  await add('TRN-CERT', { expense_date: day(0, 4), description: 'Lift technician certification exam fee', amount: 1500, employee_id: emp(5), payee_name: 'Dubai Municipality', payment_mode: 'employee' });
+  // Vehicles
+  await add('VEH-REP', { expense_date: day(1, 16), description: 'Pickup: clutch replacement', amount: 2750, vat_amount: vat(2750), payee_name: 'Al Futtaim Service', invoice_no: 'AFS-77812', payment_mode: 'credit', due_date: day(0, 1) });
+  await add('VEH-PARK', { expense_date: day(0, 5), description: 'Parking at Business Bay sites', amount: 240, vat_amount: vat(240), employee_id: emp(0), payment_mode: 'employee' });
+  // Assets and liabilities
+  await add('AST-IT', { expense_date: day(1, 10), description: 'Laptop for site engineer', amount: 4800, vat_amount: vat(4800), payee_name: 'Sharaf DG', invoice_no: 'SDG-44120', payment_mode: 'credit_card', register_asset: 1, useful_life_years: 3 });
+  await add('AST-ADV', { expense_date: day(0, 2), description: 'Advance for guide rails order', amount: 10000, supplier_id: sup(1), payment_mode: 'bank' });
+  await add('LIA-CC', { expense_date: day(0, 6), description: 'Credit card statement payment', amount: 8000, payee_name: 'Emirates NBD Card', payment_mode: 'bank' });
+  // Waiting for Finance, and a draft
+  await add('ADM-STAT', { expense_date: day(0, 6), description: 'Printer toner and paper', amount: 620, vat_amount: vat(620), payee_name: 'Office Mart', payment_mode: 'petty_cash' }, { post: false });
+  await add('ADM-SW', { expense_date: day(0, 7), description: 'CAD software subscription (annual)', amount: 5400, vat_amount: vat(5400), payee_name: 'Software reseller', invoice_no: 'SW-2026-12', payment_mode: 'credit_card' }, { post: false });
 }
