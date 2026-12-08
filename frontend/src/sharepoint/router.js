@@ -17,6 +17,7 @@ import logistics from './handlers/logistics';
 import projects from './handlers/projects';
 import service from './handlers/service';
 import production from './handlers/production';
+import assets from './handlers/assets';
 import { HttpError } from './core';
 
 const R = [
@@ -126,7 +127,7 @@ const R = [
 
   ['GET', '/purchase/dashboard', 'PURCHASE', 'view', purchase.getPurchaseDashboard],
   ['GET', '/purchase/suppliers', 'SUPPLIER', 'view', purchase.getSuppliers],
-  ['GET', '/purchase/suppliers/list', 'SUPPLIER', 'view', purchase.getSuppliersList],
+  ['GET', '/purchase/suppliers/list', null, null, suppliersList],
   ['GET', '/purchase/suppliers/:id', 'SUPPLIER', 'view', purchase.getSupplierById],
   ['POST', '/purchase/suppliers', 'SUPPLIER', 'create', purchase.createSupplier],
   ['PUT', '/purchase/suppliers/:id', 'SUPPLIER', 'edit', purchase.updateSupplier],
@@ -321,6 +322,22 @@ const R = [
   ['PUT', '/production/orders/:id', 'PROD_ORD', 'edit', production.updateProductionOrder],
   ['PATCH', '/production/orders/:id/status', 'PROD_ORD', 'edit', production.updateProductionStatus],
 
+  // Asset Management (disposal posts to the ledger, so it is a Finance step)
+  ['GET', '/assets/stats', 'ASSET_REG', 'view', assets.getStats],
+  ['GET', '/assets/categories', 'ASSET_REG', 'view', assets.getCategories],
+  ['GET', '/assets/reports/depreciation', 'ASSET_DEP', 'view', assets.getDepreciationReport],
+  ['POST', '/assets/depreciation/bulk', 'ASSET_DEP', 'edit', assets.runBulkDepreciation],
+  ['GET', '/assets', 'ASSET_REG', 'view', assets.getAssets],
+  ['POST', '/assets', 'ASSET_REG', 'create', assets.createAsset],
+  ['GET', '/assets/:id', 'ASSET_REG', 'view', assets.getAssetById],
+  ['PUT', '/assets/:id', 'ASSET_REG', 'edit', assets.updateAsset],
+  ['DELETE', '/assets/:id', 'ASSET_REG', 'delete', assets.deleteAsset],
+  ['POST', '/assets/:id/depreciate', 'ASSET_DEP', 'edit', assets.runDepreciation],
+  ['POST', '/assets/:id/dispose', 'ASSET_DEP', 'edit', assets.disposeAsset],
+  ['GET', '/assets/:id/maintenance', 'ASSET_REG', 'view', assets.getMaintenance],
+  ['POST', '/assets/:id/maintenance', 'ASSET_REG', 'create', assets.addMaintenance],
+  ['DELETE', '/assets/:id/maintenance/:mid', 'ASSET_REG', 'edit', assets.deleteMaintenance],
+
   // Lift service (SharePoint version only)
   ['GET', '/service/dashboard', 'SERVICE', 'view', service.getServiceDashboard],
   ['GET', '/service/technicians', 'SERVICE', 'view', service.getTechnicians],
@@ -429,6 +446,12 @@ async function attendanceOrAllocation(ctx) {
 async function productsList(ctx) {
   if (!['INV_PROD', 'SALES_QT', 'SALES_SO', 'LOG_IMP', 'PROD_BOM', 'PROD_ORD'].some((m) => canDo(ctx.user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
   return inventory.getProductsList(ctx);
+}
+
+// The asset register picks a supplier: asset keepers may read the supplier list
+async function suppliersList(ctx) {
+  if (!['SUPPLIER', 'ASSET_REG'].some((m) => canDo(ctx.user, m, 'view'))) throw new HttpError(403, 'You do not have permission for this action.');
+  return purchase.getSuppliersList(ctx);
 }
 
 // Shipments and projects pick a customer: Logistics and Projects may read the customer list

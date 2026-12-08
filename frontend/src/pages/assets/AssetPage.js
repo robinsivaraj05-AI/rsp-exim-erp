@@ -13,6 +13,8 @@ import {
   PlayCircle, ArrowDownCircle, PlusCircle, Printer
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useAuth } from '../../contexts/AuthContext';
+import BodyPortal from '../../components/common/BodyPortal';
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 const ASSET_CATEGORIES = [
@@ -89,6 +91,11 @@ function DepProgress({ pct }) {
 
 // ── Main Page ──────────────────────────────────────────────────────────────────
 export default function AssetPage() {
+  const { hasPermission } = useAuth();
+  const canCreate = hasPermission('ASSET_REG', 'create');
+  const canEdit   = hasPermission('ASSET_REG', 'edit');
+  const canDelete = hasPermission('ASSET_REG', 'delete');
+  const canPost   = hasPermission('ASSET_DEP', 'edit');
   const [assets, setAssets]       = useState([]);
   const [stats, setStats]         = useState(null);
   const [suppliers, setSuppliers] = useState([]);
@@ -210,8 +217,8 @@ export default function AssetPage() {
     e.preventDefault();
     setSaving(true);
     try {
-      await disposeAssetAPI(selected.id, disposeForm);
-      toast.success('Asset disposed');
+      const r = await disposeAssetAPI(selected.id, disposeForm);
+      toast.success(r.data.message || 'Asset disposed');
       setModal(null); load(1); refreshStats();
     } catch (err) { toast.error(err?.response?.data?.message || 'Failed to dispose asset'); }
     setSaving(false);
@@ -244,7 +251,7 @@ export default function AssetPage() {
   const loadDepReport = async () => {
     try {
       const { data } = await getDepreciationReportAPI({ year: repYear });
-      setDepReport(data.data?.data || []);
+      setDepReport(Array.isArray(data.data) ? data.data : (data.data?.data || []));
     } catch { toast.error('Failed to load report'); }
   };
   useEffect(() => { if (activeTab === 'report') loadDepReport(); }, [activeTab, repYear]);
@@ -266,13 +273,13 @@ export default function AssetPage() {
           <p className="page-subtitle">Track company assets, depreciation schedules and maintenance history</p>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn btn-secondary" style={{ fontSize: 12 }}
+          {canPost && <button className="btn btn-secondary" style={{ fontSize: 12 }}
             onClick={() => { setDepPeriod(new Date().toISOString().slice(0, 7)); setModal('bulk'); }}>
             <TrendingDown size={14} style={{ marginRight: 4 }} />Run Depreciation
-          </button>
-          <button className="btn btn-primary" onClick={openCreate}>
+          </button>}
+          {canCreate && <button className="btn btn-primary" onClick={openCreate}>
             <Plus size={14} style={{ marginRight: 4 }} />New Asset
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -329,7 +336,7 @@ export default function AssetPage() {
               <Package size={44} style={{ margin: '0 auto 12px', display: 'block', opacity: 0.3 }} />
               <div style={{ fontWeight: 700, fontSize: 15, color: '#475569', marginBottom: 6 }}>No assets found</div>
               <div style={{ fontSize: 13, color: '#94a3b8', marginBottom: 20 }}>Register company assets to track their value and depreciation</div>
-              <button className="btn btn-primary" onClick={openCreate}><Plus size={14} style={{ marginRight: 4 }} />Add First Asset</button>
+              {canCreate && <button className="btn btn-primary" onClick={openCreate}><Plus size={14} style={{ marginRight: 4 }} />Add First Asset</button>}
             </div>
           ) : (
             <div style={{ overflowX: 'auto' }}>
@@ -363,21 +370,21 @@ export default function AssetPage() {
                         <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
                           <button className="btn btn-secondary btn-sm btn-icon" title="View" onClick={() => openView(a)}><Eye size={12} /></button>
                           {a.status === 'active' && <>
-                            <button className="btn btn-secondary btn-sm btn-icon" title="Run Depreciation"
+                            {canPost && <button className="btn btn-secondary btn-sm btn-icon" title="Run Depreciation"
                               style={{ background: '#fffbeb', borderColor: '#fde68a', color: '#d97706' }}
                               onClick={() => { setSelected(a); setDepPeriod(new Date().toISOString().slice(0,7)); setModal('depreciate'); }}>
                               <TrendingDown size={12} />
-                            </button>
-                            <button className="btn btn-secondary btn-sm btn-icon" title="Edit"
+                            </button>}
+                            {canEdit && <button className="btn btn-secondary btn-sm btn-icon" title="Edit"
                               style={{ background: '#eff6ff', borderColor: '#bfdbfe', color: '#2563eb' }}
-                              onClick={() => openEdit(a)}><Edit2 size={12} /></button>
-                            <button className="btn btn-secondary btn-sm btn-icon" title="Dispose"
+                              onClick={() => openEdit(a)}><Edit2 size={12} /></button>}
+                            {canPost && <button className="btn btn-secondary btn-sm btn-icon" title="Dispose"
                               style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#dc2626' }}
                               onClick={() => { setSelected(a); setDisposeForm({ disposal_date: new Date().toISOString().slice(0,10), disposal_amount: a.net_book_value, disposal_reason: '' }); setModal('dispose'); }}>
                               <XCircle size={12} />
-                            </button>
+                            </button>}
                           </>}
-                          {!['active'].includes(a.status) && (
+                          {canDelete && a.status !== 'disposed' && !(parseFloat(a.accumulated_depreciation) > 0) && (
                             <button className="btn btn-secondary btn-sm btn-icon" title="Delete"
                               style={{ background: '#fef2f2', borderColor: '#fecaca', color: '#dc2626' }}
                               onClick={() => handleDelete(a)}><Trash2 size={12} /></button>
@@ -408,14 +415,14 @@ export default function AssetPage() {
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <select className="form-input" style={{ width: 160 }} value={depPeriod} onChange={e => setDepPeriod(e.target.value)}>
                 {Array.from({ length: 24 }, (_, i) => {
-                  const d = new Date(); d.setMonth(d.getMonth() + i - 3);
-                  const val = d.toISOString().slice(0, 7);
+                  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i);
+                  const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
                   return <option key={val} value={val}>{val}</option>;
                 })}
               </select>
-              <button className="btn btn-primary btn-sm" onClick={() => { if(window.confirm(`Post depreciation for ALL active assets for ${depPeriod}?`)) handleBulkDepreciate(); }}>
-                <PlayCircle size={13} style={{ marginRight: 4 }} />Post All for {depPeriod}
-              </button>
+              {canPost && <button className="btn btn-primary btn-sm" onClick={handleBulkDepreciate}>
+                <PlayCircle size={13} style={{ marginRight: 4 }} />Post All up to {depPeriod}
+              </button>}
             </div>
           </div>
           <div style={{ padding: 16 }}>
@@ -439,10 +446,10 @@ export default function AssetPage() {
                         <td style={{ textAlign: 'right', fontSize: 12, fontWeight: 600, color: '#d97706' }}>AED {fmtAED(row.depreciation_amount)}</td>
                         <td style={{ textAlign: 'right', fontSize: 12, fontWeight: 700, color: '#1d4ed8' }}>AED {fmtAED(row.net_book_value)}</td>
                         <td>
-                          <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }}
-                            onClick={() => { setSelected({ id: row.asset_id || null, asset_name: row.asset_name }); setDepPeriod(row.period_date?.slice(0,7)); setModal('depreciate'); }}>
+                          {canPost && row.asset_id && <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }}
+                            onClick={() => { setSelected({ id: row.asset_id, asset_name: row.asset_name }); setDepPeriod(row.period_date?.slice(0,7)); setModal('depreciate'); }}>
                             <PlayCircle size={11} style={{ marginRight: 3 }} />Post
-                          </button>
+                          </button>}
                         </td>
                       </tr>
                     ))}
@@ -520,6 +527,7 @@ export default function AssetPage() {
       {/* ══════════════════════════════════════════════════════════════════════
           MODALS
       ══════════════════════════════════════════════════════════════════════ */}
+      <BodyPortal>
 
       {/* ── Create / Edit Modal ──────────────────────────────────────────────── */}
       {(modal === 'create' || modal === 'edit') && (
@@ -675,7 +683,7 @@ export default function AssetPage() {
               </div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <StatusBadge status={selected.status} />
-                {selected.status === 'active' && (
+                {selected.status !== 'disposed' && canCreate && (
                   <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={() => { setMaintForm({ ...EMPTY_MAINT }); setModal('maintenance'); }}>
                     <Wrench size={11} style={{ marginRight: 3 }} />Add Maintenance
                   </button>
@@ -714,6 +722,10 @@ export default function AssetPage() {
                     ['Supplier',    selected.supplier_name],
                     ['Purchase Ref', selected.purchase_ref],
                     ['Warranty Exp', selected.warranty_expiry?.slice(0,10)],
+                    ['Disposed On', selected.disposal_date?.slice(0,10)],
+                    ['Sale Amount', selected.status === 'disposed' ? `AED ${fmtAED(selected.disposal_amount)}` : null],
+                    ['Gain / Loss', selected.disposal_gain_loss != null && selected.status === 'disposed' ? `AED ${fmtAED(selected.disposal_gain_loss)}` : null],
+                    ['Disposal Reason', selected.status === 'disposed' ? selected.disposal_reason : null],
                   ].filter(([,v]) => v).map(([label, val], i) => (
                     <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0', borderBottom: '1px solid #f1f5f9', fontSize: 12 }}>
                       <span style={{ color: '#6b7280' }}>{label}</span>
@@ -813,8 +825,8 @@ export default function AssetPage() {
                             {m.next_due_date && <span>Next: {m.next_due_date?.slice(0,10)}</span>}
                           </div>
                         </div>
-                        <button className="btn btn-secondary btn-sm btn-icon" style={{ color: '#dc2626' }}
-                          onClick={() => handleDeleteMaintenance(m.id)}><Trash2 size={11} /></button>
+                        {canEdit && <button className="btn btn-secondary btn-sm btn-icon" style={{ color: '#dc2626' }}
+                          onClick={() => handleDeleteMaintenance(m.id)}><Trash2 size={11} /></button>}
                       </div>
                     ))}
                   </div>
@@ -836,11 +848,11 @@ export default function AssetPage() {
             <div style={{ padding: 24 }}>
               <div style={{ background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, padding: '10px 14px', marginBottom: 20, fontSize: 12, color: '#92400e' }}>
                 <strong>{selected.asset_name}</strong><br/>
-                This will post depreciation for the selected period and update the Net Book Value.
+                This will post depreciation up to the selected month (with any earlier unposted months) as a journal entry, and update the Net Book Value.
               </div>
               <div className="form-group">
                 <label className="form-label form-label-required">Depreciation Period</label>
-                <input className="form-input" type="month" value={depPeriod} onChange={e => setDepPeriod(e.target.value)} />
+                <input className="form-input" type="month" max={new Date().toISOString().slice(0, 7)} value={depPeriod} onChange={e => setDepPeriod(e.target.value)} />
               </div>
               <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
                 <button className="btn btn-secondary" onClick={() => setModal(null)}>Cancel</button>
@@ -864,11 +876,11 @@ export default function AssetPage() {
             </div>
             <div style={{ padding: 24 }}>
               <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: 8, padding: '12px 14px', marginBottom: 20, fontSize: 12, color: '#1e40af' }}>
-                This will post depreciation for <strong>ALL active assets</strong> for the selected period in one click. Only assets with an unposted schedule entry for that period will be processed.
+                This will post depreciation for <strong>ALL active assets</strong> up to the selected month in one journal entry, including any earlier months not yet posted.
               </div>
               <div className="form-group">
                 <label className="form-label form-label-required">Period</label>
-                <input className="form-input" type="month" value={depPeriod} onChange={e => setDepPeriod(e.target.value)} />
+                <input className="form-input" type="month" max={new Date().toISOString().slice(0, 7)} value={depPeriod} onChange={e => setDepPeriod(e.target.value)} />
               </div>
               <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 20 }}>
                 <button className="btn btn-secondary" onClick={() => setModal(null)}>Cancel</button>
@@ -893,12 +905,12 @@ export default function AssetPage() {
             <form onSubmit={handleDispose} style={{ padding: 24 }}>
               <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 8, padding: '10px 14px', marginBottom: 20, fontSize: 12, color: '#991b1b' }}>
                 <strong>{selected.asset_name}</strong> — NBV: AED {fmtAED(selected.net_book_value)}<br/>
-                Disposing an asset is permanent. Future depreciation will be cancelled.
+                Disposing an asset is permanent. Future depreciation will be cancelled, and the sale and any gain or loss are posted to the ledger.
               </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div className="form-group">
                   <label className="form-label form-label-required">Disposal Date</label>
-                  <input className="form-input" type="date" value={disposeForm.disposal_date} onChange={e => setDisposeForm(p => ({ ...p, disposal_date: e.target.value }))} required />
+                  <input className="form-input" type="date" max={new Date().toISOString().slice(0, 10)} value={disposeForm.disposal_date} onChange={e => setDisposeForm(p => ({ ...p, disposal_date: e.target.value }))} required />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Disposal / Sale Amount (AED)</label>
@@ -986,6 +998,7 @@ export default function AssetPage() {
         </div>
       )}
 
+      </BodyPortal>
     </AppLayout>
   );
 }

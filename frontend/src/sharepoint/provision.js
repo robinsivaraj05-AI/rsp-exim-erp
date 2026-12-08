@@ -2,7 +2,7 @@
 //   • one list per table, with typed and indexed columns
 //   • the "ERP Files" document library for uploads
 //   • the groups "ERP HR Managers", "ERP HR Staff", "ERP Purchase", "ERP Stores",
-//     "ERP Finance", "ERP Sales", "ERP Logistics", "ERP Projects", "ERP Service" and "ERP Production"
+//     "ERP Finance", "ERP Sales", "ERP Logistics", "ERP Projects", "ERP Service", "ERP Production" and "ERP Assets"
 //   • list permissions: HR lists for the HR groups, payroll lists only for HR
 //     Managers, purchase and inventory lists for Purchase, Stores and Finance,
 //     the ledger for Finance and HR Managers, the rest of Finance for Finance
@@ -12,7 +12,8 @@
 //     customers, attendance and the staff directory, service lists for
 //     Service and Finance, Service raising invoices into Sales Invoices,
 //     production lists for Production, Stores and Finance, Production
-//     reading products and warehouses and moving stock
+//     reading products and warehouses and moving stock, asset lists for
+//     Assets and Finance, Assets reading suppliers
 //     (site owners keep access to everything)
 //   • starting data: departments, leave types, attendance codes, payroll
 //     settings, document numbers, product categories, warehouses, chart of
@@ -133,11 +134,12 @@ export async function provision(sp, store, onProgress = () => {}) {
   const projects = await ensureGroup(sp, GROUPS.projects, 'RSP EXIM ERP: projects, estimation, quotations, manpower, expenses, installation stages and progress claims.');
   const service = await ensureGroup(sp, GROUPS.service, 'RSP EXIM ERP: lift register, maintenance contracts, maintenance visits, breakdown calls and inspections.');
   const production = await ensureGroup(sp, GROUPS.production, 'RSP EXIM ERP: workshop: bills of materials and production orders.');
+  const assets = await ensureGroup(sp, GROUPS.assets, 'RSP EXIM ERP: fixed asset register and asset maintenance (Finance posts depreciation and disposals).');
   report('Checked ERP groups');
   const contribute = (await sp.request(`/_api/web/roledefinitions/getbytype(${ROLE_CONTRIBUTE})?$select=Id`)).Id;
   const reader = (await sp.request(`/_api/web/roledefinitions/getbytype(${ROLE_READER})?$select=Id`)).Id;
   const groupsFor = {
-    common: [managers, staff, purchase, stores, finance, sales, logistics, projects, service, production],
+    common: [managers, staff, purchase, stores, finance, sales, logistics, projects, service, production, assets],
     hr: [managers, staff],
     payroll: [managers],
     supply: [purchase, stores, finance],
@@ -148,6 +150,7 @@ export async function provision(sp, store, onProgress = () => {}) {
     projects: [projects, finance],
     service: [service, finance],
     production: [production, stores, finance],
+    assets: [assets, finance],
   };
   for (const table of tables) {
     const writers = (TABLES[table].writers || []).flatMap((a) => groupsFor[a] || []);
@@ -170,6 +173,6 @@ export async function provision(sp, store, onProgress = () => {}) {
   // The staff directory follows the employee list (it is new in 2.5)
   await rebuildStaffDirectory(store);
   report('Added starting data');
-  return { managersGroupId: managers, staffGroupId: staff, purchaseGroupId: purchase, storesGroupId: stores, financeGroupId: finance, salesGroupId: sales, logisticsGroupId: logistics, projectsGroupId: projects, serviceGroupId: service, productionGroupId: production };
+  return { managersGroupId: managers, staffGroupId: staff, purchaseGroupId: purchase, storesGroupId: stores, financeGroupId: finance, salesGroupId: sales, logisticsGroupId: logistics, projectsGroupId: projects, serviceGroupId: service, productionGroupId: production, assetsGroupId: assets };
 }
 

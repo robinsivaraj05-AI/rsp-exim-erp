@@ -298,7 +298,7 @@ const T = {
   },
   // ── Purchase (access: supply = ERP Purchase + ERP Stores) ─────────────────
   suppliers: {
-    title: 'Suppliers', access: 'supply', readers: ['logistics'],
+    title: 'Suppliers', access: 'supply', readers: ['logistics', 'assets'],
     cols: {
       supplier_code: 't', company_name: 't', contact_person: 't', email: 't', phone: 't', mobile: 't', website: 't',
       address_line1: 't', address_line2: 't', city: 't', state_province: 't', postal_code: 't', country_code: 't',
@@ -594,16 +594,37 @@ const T = {
     index: ['voucher_no', 'status'],
     defaults: { party_type: 'customer', currency_code: 'AED', exchange_rate: 1, status: 'draft' },
   },
+  // ── Asset Management (access: assets) ──────────────────────────────────
   fixed_assets: {
-    title: 'Fixed Assets', access: 'finance',
+    title: 'Fixed Assets', access: 'assets',
     cols: {
       asset_code: 't', asset_name: 't', asset_category: 't', asset_type: 't', purchase_date: 'd', purchase_cost: 'num', salvage_value: 'num',
       useful_life_years: 'num', depreciation_method: 't', depreciation_rate: 'num', accumulated_depreciation: 'num', net_book_value: 'num',
       location: 't', serial_no: 't', coa_asset_account_id: 'num', coa_depreciation_account_id: 'num', coa_accumulated_account_id: 'num',
       status: 't', disposal_date: 'd', disposal_amount: 'num', notes: 'n', created_at: 'dt', updated_at: 'dt',
+      department: 't', assigned_to: 't', warranty_expiry: 'd', purchase_ref: 't', supplier_id: 'num', created_by: 'num',
+      disposal_reason: 't', disposal_gain_loss: 'num', disposal_journal_id: 'num',
     },
     index: ['asset_code', 'status'],
     defaults: { asset_type: 'tangible', purchase_cost: 0, salvage_value: 0, depreciation_method: 'straight_line', accumulated_depreciation: 0, net_book_value: 0, status: 'active' },
+  },
+  asset_depreciation_schedule: {
+    title: 'Asset Depreciation Schedule', access: 'assets',
+    cols: {
+      asset_id: 'num', period_date: 'd', depreciation_amount: 'num', accumulated_depreciation: 'num', net_book_value: 'num',
+      is_posted: 'b', journal_entry_id: 'num', posted_by: 'num', posted_at: 'dt',
+    },
+    index: ['asset_id', 'is_posted'],
+    defaults: { is_posted: 0 },
+  },
+  asset_maintenance: {
+    title: 'Asset Maintenance', access: 'assets',
+    cols: {
+      asset_id: 'num', maintenance_date: 'd', maintenance_type: 't', description: 'n', cost: 'num', performed_by: 't', vendor: 't',
+      next_due_date: 'd', status: 't', notes: 'n', created_by: 'num', created_at: 'dt',
+    },
+    index: ['asset_id'],
+    defaults: { maintenance_type: 'preventive', cost: 0, status: 'completed' },
   },
   tax_rates: {
     title: 'Tax Rates', access: 'finance',
@@ -1053,6 +1074,7 @@ export const GROUPS = {
   projects: 'ERP Projects',
   service: 'ERP Service',
   production: 'ERP Production',
+  assets: 'ERP Assets',
 };
 
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];

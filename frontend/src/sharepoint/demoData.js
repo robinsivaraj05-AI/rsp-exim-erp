@@ -8,6 +8,7 @@ import logistics from './handlers/logistics';
 import projects from './handlers/projects';
 import service, { addMonths } from './handlers/service';
 import production from './handlers/production';
+import assets from './handlers/assets';
 import { addMovement } from './handlers/stock';
 import { today, addDays } from './core';
 
@@ -46,6 +47,7 @@ export async function seedDemoData(db) {
   await seedProjectsDemo(db);
   await seedProductionDemo(db);
   await seedServiceDemo(db);
+  await seedAssetsDemo(db);
 }
 
 // Suppliers, products, an approved and received order, and an issue slip,
@@ -363,4 +365,31 @@ export async function seedProductionDemo(db) {
   const d1 = await order('door', 13, { planned_start: '2026-12-15', planned_end: '2027-01-05', project_ref: 'Marina Heights – lift 1 landings' });
   await status(d1, { status: 'released' });
   await order('bracket', 60, { planned_start: '2027-01-10', planned_end: '2027-01-15', notes: 'City Mall escalators' });
+}
+
+// Company assets: service vans, lift testing instruments, workshop
+// machinery and office IT, depreciated up to last month (so this month is
+// waiting to be posted), an old forklift sold, and some maintenance
+export async function seedAssetsDemo(db) {
+  const user = { id: 1, username: 'owner@example.com' };
+  const call = (fn, body = {}, params = {}) => fn({ db, body, params, query: {}, user });
+  const suppliers = (await db.all('suppliers')).sort((a, b) => a.id - b.id);
+  const sup = (i) => suppliers[i]?.id || null;
+  const add = async (f) => (await call(assets.createAsset, f)).data;
+  const forklift = await add({ asset_name: 'Forklift 2.5 t (diesel)', asset_category: 'Machinery & Equipment', purchase_date: '2021-05-04', purchase_cost: 55000, salvage_value: 5000, useful_life_years: 5, location: 'Main warehouse', serial_no: 'FL-25-88213' });
+  await call(assets.runDepreciation, { period: '2025-06' }, { id: forklift.id });
+  await call(assets.disposeAsset, { disposal_date: '2025-07-15', disposal_amount: 9000, disposal_reason: 'Sold to a used equipment dealer' }, { id: forklift.id });
+  const van = await add({ asset_name: 'Service van – Toyota Hiace', asset_category: 'Vehicles', purchase_date: '2024-03-10', purchase_cost: 98000, salvage_value: 18000, useful_life_years: 5, location: 'Dubai service team', department: 'Service', assigned_to: 'Breakdown team A', serial_no: 'Plate D 48213', purchase_ref: 'PO-VAN-2024-01' });
+  await add({ asset_name: 'Pickup – Nissan Navara', asset_category: 'Vehicles', purchase_date: '2025-06-01', purchase_cost: 112000, salvage_value: 22000, useful_life_years: 5, location: 'Installation site office', department: 'Projects', assigned_to: 'Installation supervisor', serial_no: 'Plate D 77390' });
+  const kit = await add({ asset_name: 'Lift test kit: load weights, vibration analyser, tachometer', asset_category: 'Tools & Instruments', purchase_date: '2025-01-15', purchase_cost: 46500, useful_life_years: 4, depreciation_method: 'declining_balance', location: 'Service store', department: 'Service', serial_no: 'VA-2207-114', supplier_id: sup(1), warranty_expiry: '2027-06-15' });
+  const cutter = await add({ asset_name: 'CNC plasma cutting table 1.5 × 3 m', asset_category: 'Machinery & Equipment', purchase_date: '2023-09-01', purchase_cost: 185000, salvage_value: 15000, useful_life_years: 10, location: 'Workshop', department: 'Production', serial_no: 'PCT-3015-0042', supplier_id: sup(0), purchase_ref: 'PO-WS-2023-07' });
+  await add({ asset_name: 'Engineering laptops (6)', asset_category: 'Computer & IT Equipment', purchase_date: '2025-10-05', purchase_cost: 24000, useful_life_years: 3, location: 'Head office', department: 'Projects', warranty_expiry: addDays(today(), 45) });
+  await add({ asset_name: 'Office furniture – head office', asset_category: 'Furniture & Fixtures', purchase_date: '2022-02-01', purchase_cost: 38000, salvage_value: 2000, useful_life_years: 7, location: 'Head office' });
+  const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+  await call(assets.runBulkDepreciation, { period: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` });
+  const maint = (a, f) => call(assets.addMaintenance, f, { id: a.id });
+  await maint(van, { maintenance_date: '2026-09-20', maintenance_type: 'preventive', description: '60,000 km service, brake pads', cost: 1850, vendor: 'Al Futtaim Service', next_due_date: '2027-03-20' });
+  await maint(van, { maintenance_date: '2026-11-02', maintenance_type: 'corrective', description: 'Replaced alternator', cost: 1200, vendor: 'Al Futtaim Service' });
+  await maint(kit, { maintenance_date: '2026-01-12', maintenance_type: 'calibration', description: 'Annual calibration of vibration analyser and tachometer', cost: 950, vendor: 'Dubai Calibration Lab', next_due_date: '2027-01-12' });
+  await maint(cutter, { maintenance_date: '2026-10-15', maintenance_type: 'preventive', description: 'Torch consumables and rail lubrication', cost: 620, performed_by: 'Workshop technician', next_due_date: '2027-01-15' });
 }

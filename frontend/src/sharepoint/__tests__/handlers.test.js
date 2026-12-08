@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { createMemoryStore } from '../store/memoryStore';
-import { makeDb } from '../core';
+import { makeDb, today } from '../core';
 import { dispatch } from '../router';
 import { buildUser } from '../session';
 import { createSharePointAdapter } from '../adapter';
@@ -478,7 +478,7 @@ test('finance: vouchers post journals, move the bank balance and the cash flow',
   const fp = (await fcall('GET', '/finance/fiscal-periods')).body.data;
   expect(fp[0].period_no).toBe(12);
   const fa = await fcall('POST', '/finance/fixed-assets', { body: { asset_name: 'Forklift', purchase_cost: 60000, salvage_value: 5000, useful_life_years: 5 } });
-  expect((await fcall('GET', '/finance/fixed-assets')).body.data.assets[0]).toMatchObject({ id: fa.body.data.id, asset_code: 'FA-00001', net_book_value: 55000, depreciation_rate: 20 });
+  expect((await fcall('GET', '/finance/fixed-assets')).body.data.assets[0]).toMatchObject({ id: fa.body.data.id, asset_code: 'FA-00001', net_book_value: 60000, depreciation_rate: 20 });
 });
 
 test('fixed expenses: schedule, payments, summary, monthly view and delete rule', async () => {
@@ -1089,4 +1089,114 @@ test('production: short stock, cancelling returns materials, permissions', async
   expect((await call('GET', '/production/bom', { user: seller })).status).toBe(403);
   expect((await mcall('GET', '/inventory/stock-balances')).status).toBe(403);
   expect((await mcall('GET', '/production/warehouses')).body.data[0]).toEqual({ id: wh.id, warehouse_code: wh.warehouse_code, warehouse_name: wh.warehouse_name });
+});
+
+// ── Asset Management ─────────────────────────────────────────────────────────
+const keeper = buildUser({ id: 17, name: 'Asha Assets', email: 'asha@example.com', isOwner: false, groups: ['ERP Assets'] });
+const acall = (method, path, opts = {}) => call(method, path, { user: keeper, ...opts });
+const balanceOf = async (code) => (await db.all('chart_of_accounts', { account_code: code }))[0].current_balance;
+
+test('assets: register, schedule, posting depreciation to the ledger, rebuild, disposal', async () => {
+  expect(keeper.roleCode).toBe('ASSETS');
+  expect((await acall('POST', '/assets', { body: { asset_name: 'Van' } })).status).toBe(400);
+  expect((await acall('POST', '/assets', { body: { asset_name: 'Van', purchase_date: '2025-01-10', purchase_cost: 100, salvage_value: 100, useful_life_years: 1 } })).status).toBe(400);
+  const c = await acall('POST', '/assets', { body: { asset_name: 'Service van', asset_category: 'Vehicles', purchase_date: '2025-01-10', purchase_cost: 12000, useful_life_years: 1, assigned_to: 'Team A' } });
+  expect(c.status).toBe(201);
+  expect(c.body.data.asset_code).toBe('FA-00001');
+  const id = c.body.data.id;
+  let a = (await acall('GET', `/assets/${id}`)).body.data;
+  expect(a).toMatchObject({ net_book_value: 12000, depreciation_rate: 100, status: 'active', assigned_to: 'Team A' });
+  expect(a.schedule).toHaveLength(12);
+  expect(a.schedule[0]).toMatchObject({ period_date: '2025-02-01', depreciation_amount: 1000, net_book_value: 11000 });
+  expect(a.schedule[11]).toMatchObject({ period_date: '2026-01-01', net_book_value: 0, accumulated_depreciation: 12000 });
+  expect((await acall('GET', '/purchase/suppliers/list')).status).toBe(200);
+  // Asset keepers do not post to the ledger or delete
+  expect((await acall('POST', `/assets/${id}/depreciate`, { body: { period: '2025-03' } })).status).toBe(403);
+  expect((await acall('POST', `/assets/${id}/dispose`, { body: { disposal_date: '2025-05-01' } })).status).toBe(403);
+  expect((await acall('DELETE', `/assets/${id}`)).status).toBe(403);
+  // Finance posts March: February comes with it, one journal entry
+  expect((await call('POST', `/assets/${id}/depreciate`, { user: fin, body: { period: '2999-01' } })).status).toBe(400);
+  const p = await call('POST', `/assets/${id}/depreciate`, { user: fin, body: { period: '2025-03' } });
+  expect(p.status).toBe(200);
+  expect(p.body.data).toMatchObject({ depreciation_amount: 2000, accumulated_depreciation: 2000, net_book_value: 10000, periods: 2, status: 'active' });
+  const je = await db.get('journal_entries', p.body.data.journal_entry_id);
+  expect(je).toMatchObject({ entry_type: 'depreciation', status: 'posted', total_debit: 2000, total_credit: 2000, entry_date: '2025-03-31' });
+  expect(await balanceOf('6540')).toBe(2000);
+  expect(await balanceOf('1224')).toBe(2000);
+  expect((await call('POST', `/assets/${id}/depreciate`, { user: fin, body: { period: '2025-02' } })).status).toBe(400);
+  const stats = (await acall('GET', '/assets/stats')).body.data;
+  expect(stats.summary).toMatchObject({ total_assets: 1, total_cost: 12000, total_accum_dep: 2000, total_nbv: 10000 });
+  expect(stats.upcoming_depreciation[0]).toMatchObject({ asset_id: id, period_date: '2025-04-01', depreciation_amount: 1000 });
+  // Two years of life instead of one: the 22 months left spread the 10,000 left
+  expect((await acall('PUT', `/assets/${id}`, { body: { useful_life_years: 2 } })).status).toBe(200);
+  a = (await acall('GET', `/assets/${id}`)).body.data;
+  expect(a.schedule).toHaveLength(24);
+  expect(a.schedule[2]).toMatchObject({ period_date: '2025-04-01', depreciation_amount: 454.55 });
+  expect(a.schedule[23]).toMatchObject({ period_date: '2027-01-01', accumulated_depreciation: 12000, net_book_value: 0 });
+  expect((await acall('PUT', `/assets/${id}`, { body: { purchase_date: '2025-01-01' } })).status).toBe(400);
+  expect((await call('DELETE', `/assets/${id}`, { user: fin })).status).toBe(400);
+  // Sold for 11,000 with a book value of 10,000: gain 1,000
+  expect((await call('POST', `/assets/${id}/dispose`, { user: fin, body: { disposal_date: '2025-02-15', disposal_amount: 11000 } })).status).toBe(400);
+  const d = await call('POST', `/assets/${id}/dispose`, { user: fin, body: { disposal_date: '2025-04-20', disposal_amount: 11000, disposal_reason: 'Sold' } });
+  expect(d.status).toBe(200);
+  expect(d.body.data).toMatchObject({ book_value: 10000, proceeds: 11000, gain_loss: 1000 });
+  expect(await balanceOf('4240')).toBe(1000);
+  expect(await balanceOf('1112')).toBe(11000);
+  expect(await balanceOf('1224')).toBe(0);
+  a = (await acall('GET', `/assets/${id}`)).body.data;
+  expect(a).toMatchObject({ status: 'disposed', disposal_gain_loss: 1000, net_book_value: 0 });
+  expect(a.schedule).toHaveLength(2);
+  expect((await call('POST', `/assets/${id}/dispose`, { user: fin, body: { disposal_date: '2025-04-21' } })).status).toBe(400);
+  expect((await acall('PUT', `/assets/${id}`, { body: { asset_name: 'x' } })).status).toBe(400);
+  const rep = (await acall('GET', '/assets/reports/depreciation', { query: { year: 2025 } }));
+  expect(rep.status).toBe(200);
+  expect(rep.body.data[0]).toMatchObject({ asset_code: 'FA-00001', year_depreciation: 2000, posted_periods: 2, total_periods: 2 });
+});
+
+test('assets: declining balance, bulk run, maintenance, permissions', async () => {
+  const mk = async (body) => (await acall('POST', '/assets', { body: { purchase_date: '2025-01-05', ...body } })).body.data;
+  const kit = await mk({ asset_name: 'Test kit', asset_category: 'Tools & Instruments', purchase_cost: 10000, useful_life_years: 4, depreciation_method: 'declining_balance' });
+  const pc = await mk({ asset_name: 'Laptops', asset_category: 'Computer & IT Equipment', purchase_cost: 3600, useful_life_years: 3 });
+  const s = (await acall('GET', `/assets/${kit.id}`)).body.data;
+  expect(s.depreciation_rate).toBe(50);
+  expect(s.schedule).toHaveLength(48);
+  expect(s.schedule[0].depreciation_amount).toBe(416.67); // 10,000 × 50% ÷ 12
+  expect(s.schedule[1].depreciation_amount).toBeLessThan(416.67);
+  expect(s.schedule[47]).toMatchObject({ accumulated_depreciation: 10000, net_book_value: 0 });
+  // One journal entry for both assets, February to April
+  const b = await call('POST', '/assets/depreciation/bulk', { user: fin, body: { period: '2025-04' } });
+  expect(b.status).toBe(200);
+  expect(b.body.data).toMatchObject({ posted: 2, skipped: 0, periods: 6 });
+  const lines = await db.all('journal_entry_lines', { entry_id: b.body.data.journal_entry_id });
+  expect(lines).toHaveLength(4);
+  expect(await balanceOf('6530')).toBe(300); // 3 × 100
+  expect(await balanceOf('1223')).toBe(300);
+  expect((await call('POST', '/assets/depreciation/bulk', { user: fin, body: { period: '2025-04' } })).body.data.posted).toBe(0);
+  // Maintenance log
+  expect((await acall('POST', `/assets/${pc.id}/maintenance`, { body: { maintenance_date: '2026-02-01', next_due_date: '2026-01-01' } })).status).toBe(400);
+  const m = await acall('POST', `/assets/${pc.id}/maintenance`, { body: { maintenance_date: '2026-02-01', maintenance_type: 'corrective', description: 'Battery', cost: 350, next_due_date: '2027-02-01' } });
+  expect(m.status).toBe(201);
+  expect((await acall('GET', `/assets/${pc.id}/maintenance`)).body.data[0]).toMatchObject({ description: 'Battery', cost: 350 });
+  expect((await acall('DELETE', `/assets/${kit.id}/maintenance/${m.body.data.id}`)).status).toBe(404);
+  expect((await acall('DELETE', `/assets/${pc.id}/maintenance/${m.body.data.id}`)).status).toBe(200);
+  expect((await acall('GET', '/assets', { query: { search: 'lapt' } })).body.data.map((x) => x.id)).toEqual([pc.id]);
+  expect((await acall('GET', '/assets/categories')).body.data.map((x) => x.category)).toEqual(['Computer & IT Equipment', 'Tools & Instruments']);
+  // An asset with nothing posted can be deleted by Finance
+  const spare = await mk({ asset_name: 'Spare', purchase_cost: 500, useful_life_years: 2, purchase_date: today() });
+  expect((await call('DELETE', `/assets/${spare.id}`, { user: fin })).status).toBe(200);
+  expect(await db.all('asset_depreciation_schedule', { asset_id: spare.id })).toHaveLength(0);
+  expect((await call('GET', '/assets', { user: seller })).status).toBe(403);
+  expect((await call('GET', '/assets', { user: fin })).status).toBe(200);
+  expect((await call('GET', '/search', { user: keeper, query: { q: 'test kit' } })).body.data.results.some((r) => r.type === 'asset')).toBe(true);
+});
+
+test('preview demo data: assets', async () => {
+  const { seedDemoData } = require('../demoData');
+  await seedDemoData(db);
+  const stats = (await acall('GET', '/assets/stats')).body.data;
+  expect(stats.summary).toMatchObject({ total_assets: 7, disposed_count: 1, warranty_expiring: 1 });
+  expect(stats.upcoming_depreciation.length).toBeGreaterThan(0);
+  expect(stats.upcoming_depreciation.every((r) => r.asset_id)).toBe(true);
+  const sold = (await acall('GET', '/assets', { query: { status: 'disposed' } })).body.data[0];
+  expect(sold).toMatchObject({ asset_name: 'Forklift 2.5 t (diesel)', disposal_amount: 9000 });
 });

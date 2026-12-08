@@ -86,6 +86,11 @@ async function search({ db, query, user }) {
       .filter((x) => like(x.order_number, q) || like(x.project_ref, q)).slice(0, 5)
       .map((x) => ({ id: x.id, type: 'production_order', title: x.order_number, subtitle: `Production order · ${x.status}`, link: '/production/orders' })));
   }
+  if (may(user, 'ASSET_REG')) {
+    results.push(...(await db.all('fixed_assets'))
+      .filter((x) => [x.asset_code, x.asset_name, x.serial_no].some((v) => like(v, q))).slice(0, 5)
+      .map((x) => ({ id: x.id, type: 'asset', title: `${x.asset_code} · ${x.asset_name}`, subtitle: `Asset · ${x.asset_category || ''} · ${x.status}`, link: '/assets' })));
+  }
   if (may(user, 'SRV_LIFT')) {
     results.push(...(await db.all('lifts'))
       .filter((x) => [x.unit_code, x.building_name, x.serial_number].some((v) => like(v, q))).slice(0, 5)

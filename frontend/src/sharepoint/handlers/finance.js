@@ -428,7 +428,7 @@ async function createFixedAsset({ db, body }) {
     asset_code, asset_name, asset_category: asset_category || null, asset_type: asset_type || 'tangible', purchase_date: purchase_date || null,
     purchase_cost: num(purchase_cost), salvage_value: num(salvage_value), useful_life_years: life || null,
     depreciation_method: depreciation_method || 'straight_line', depreciation_rate: life ? round2(100 / life) : 0,
-    accumulated_depreciation: 0, net_book_value: round2(num(purchase_cost) - num(salvage_value)),
+    accumulated_depreciation: 0, net_book_value: round2(num(purchase_cost)),
     serial_no: serial_no || null, location: location || null, status: 'active', created_at: nowIso(), updated_at: nowIso(),
   });
   return created(ok1({ id: row.id }, 'Asset created'));
