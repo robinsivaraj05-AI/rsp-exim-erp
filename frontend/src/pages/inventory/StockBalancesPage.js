@@ -24,8 +24,10 @@ export default function StockBalancesPage() {
         warehouse_id: warehouseFilter,
         low_stock: lowStockFilter ? 'true' : '',
       });
-      setBalances(data.data?.data || []);
-      setTotals(data.data?.totals || {});
+      // The API spreads { data: rows, totals } into the response body
+      const payload = Array.isArray(data.data) ? data : (data.data || {});
+      setBalances(payload.data || []);
+      setTotals(payload.totals || {});
     } catch {}
     setLoading(false);
   }, [search, warehouseFilter, lowStockFilter]);

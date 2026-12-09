@@ -412,6 +412,11 @@ export default function Topbar({ onMenuClick, onToggleCollapse, collapsed, title
                   }}>{user?.roleName}</span>
                 </div>
               </div>
+              {user?.isSharePoint ? (
+                <div style={{ padding: '8px 14px 12px', fontSize: '11.5px', color: '#64748B', lineHeight: 1.5 }}>
+                  Signed in with your Microsoft 365 account.<br />Access is managed with SharePoint groups.
+                </div>
+              ) : (
               <div style={{ padding: '5px 5px' }}>
                 <DropItem icon={<User size={14} />}     label="My Profile"      onClick={() => { navigate('/profile'); setDropdownOpen(false); }} />
                 <DropItem icon={<KeyRound size={14} />} label="Change Password" onClick={() => { navigate('/change-password'); setDropdownOpen(false); }} />
@@ -419,6 +424,7 @@ export default function Topbar({ onMenuClick, onToggleCollapse, collapsed, title
                 <div style={{ borderTop: '1px solid rgba(241,245,249,0.6)', margin: '4px 0' }} />
                 <DropItem icon={<LogOut size={14} />}   label="Sign Out"        onClick={handleLogout} danger />
               </div>
+              )}
             </div>
           )}
         </div>

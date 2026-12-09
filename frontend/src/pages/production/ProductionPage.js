@@ -1,14 +1,26 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import AppLayout from '../../components/layout/AppLayout';
-import { getBOMsAPI, createBOMAPI, getProductionOrdersAPI, createProductionOrderAPI, updateProductionStatusAPI } from '../../api/production';
+import { getBOMsAPI, createBOMAPI, getProductionOrdersAPI, createProductionOrderAPI, updateProductionStatusAPI, getProductionWarehousesAPI } from '../../api/production';
+import { useLocation } from 'react-router-dom';
+import { useAuth } from '../../contexts/AuthContext';
+import { OrderDetail, BOMDetail, CompleteOrder, NEXT_STATUS } from './ProductionDetails';
 import { getProductsListAPI } from '../../api/inventory';
 import { Plus, X, Loader2, Layers, Factory, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
-const MFG_STATUS_COLORS = { planned: 'badge-gray', released: 'badge-blue', in_progress: 'badge-orange', completed: 'badge-green', cancelled: 'badge-red' };
+const MFG_STATUS_COLORS = { draft: 'badge-gray', planned: 'badge-gray', released: 'badge-blue', in_progress: 'badge-orange', completed: 'badge-green', cancelled: 'badge-red' };
 
 export default function ProductionPage() {
-  const [tab, setTab] = useState('orders');
+  const { user, hasPermission } = useAuth();
+  const sp = !!user?.isSharePoint; // SharePoint version: stock moves, details and costs
+  const location = useLocation();
+  const [tab, setTab] = useState(location.pathname.includes('/bom') ? 'boms' : 'orders');
+  // The menu opens orders and BOMs on the same page: follow the address
+  useEffect(() => { setTab(location.pathname.includes('/bom') ? 'boms' : 'orders'); }, [location.pathname]);
+  const [warehouses, setWarehouses] = useState([]);
+  const [openOrder, setOpenOrder] = useState(null);
+  const [openBOM, setOpenBOM] = useState(null);
+  const [completing, setCompleting] = useState(null);
   const [orders, setOrders] = useState([]);
   const [boms, setBoms] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -23,8 +35,11 @@ export default function ProductionPage() {
 
   useEffect(() => { if (tab === 'orders') loadOrders(); else loadBOMs(); }, [tab]);
   useEffect(() => { getProductsListAPI().then(r => setProducts(r.data.data || [])).catch(() => {}); }, []);
+  // The order form picks a BOM and (SharePoint) a warehouse
+  useEffect(() => { if (modal === 'order') getBOMsAPI({}).then(r => setBoms(r.data.data || [])).catch(() => {}); }, [modal]);
+  useEffect(() => { if (sp) getProductionWarehousesAPI().then(r => setWarehouses(r.data.data || [])).catch(() => {}); }, [sp]);
 
-  const openCreateOrder = () => { setForm({ product_id: '', bom_id: '', planned_qty: 1, planned_start: new Date().toISOString().slice(0, 10), planned_end: '', notes: '' }); setModal('order'); };
+  const openCreateOrder = () => { setForm({ product_id: '', bom_id: '', planned_qty: 1, planned_start: new Date().toISOString().slice(0, 10), planned_end: '', warehouse_id: warehouses[0]?.id || '', project_ref: '', notes: '' }); setModal('order'); };
   const openCreateBOM = () => { setForm({ product_id: '', bom_version: '1.0', quantity: 1, notes: '' }); setBomLines([{ component_id: '', quantity: 1, scrap_pct: 0 }]); setModal('bom'); };
 
   const handleCreateOrder = async (e) => {
@@ -58,6 +73,9 @@ export default function ProductionPage() {
   };
 
   const handleUpdateStatus = async (id, status) => {
+    if (sp && status === 'completed') { setCompleting(orders.find(o => o.id === id)); return; }
+    if (sp && status === 'in_progress' && !window.confirm('Start production? The materials of this order will be issued from the warehouse.')) return;
+    if (sp && status === 'cancelled' && !window.confirm('Cancel this production order? Materials already issued go back to the warehouse.')) return;
     try {
       await updateProductionStatusAPI(id, { status });
       toast.success('Status updated');
@@ -81,9 +99,9 @@ export default function ProductionPage() {
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
           {tab === 'orders' ? (
-            <button className="btn btn-primary" onClick={openCreateOrder}><Plus size={16} /> New Production Order</button>
+            hasPermission('PROD_ORD', 'create') && <button className="btn btn-primary" onClick={openCreateOrder}><Plus size={16} /> New Production Order</button>
           ) : (
-            <button className="btn btn-primary" onClick={openCreateBOM}><Plus size={16} /> New BOM</button>
+            hasPermission('PROD_BOM', 'create') && <button className="btn btn-primary" onClick={openCreateBOM}><Plus size={16} /> New BOM</button>
           )}
         </div>
       </div>
@@ -106,23 +124,24 @@ export default function ProductionPage() {
             <div className="table-container">
               <table className="data-table">
                 <thead>
-                  <tr><th>MFG #</th><th>Product</th><th>Status</th><th>Planned Qty</th><th>Actual Qty</th><th>Start</th><th>End</th><th>Actions</th></tr>
+                  <tr><th>MFG #</th><th>Product</th><th>Status</th><th>Planned Qty</th><th>Actual Qty</th><th>Start</th><th>End</th>{sp && <th>Cost</th>}<th>Actions</th></tr>
                 </thead>
                 <tbody>
                   {orders.map(o => (
-                    <tr key={o.id}>
-                      <td><span style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: 700 }}>{o.order_number}</span></td>
+                    <tr key={o.id} onClick={() => sp && setOpenOrder(o.id)} style={sp ? { cursor: 'pointer' } : undefined}>
+                      <td><span style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: 700 }}>{o.order_number}</span>{o.project_ref && <div style={{ fontSize: '11px', color: '#6b7280' }}>{o.project_ref}</div>}</td>
                       <td style={{ fontWeight: 500 }}>{o.product_name}</td>
                       <td><span className={`badge ${MFG_STATUS_COLORS[o.status] || 'badge-gray'}`}>{o.status?.replace('_', ' ')}</span></td>
                       <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: '12px' }}>{parseFloat(o.planned_qty).toFixed(2)}</td>
                       <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: '12px' }}>{parseFloat(o.produced_qty || 0).toFixed(2)}</td>
                       <td style={{ fontSize: '12px' }}>{o.planned_start?.slice(0, 10)}</td>
-                      <td style={{ fontSize: '12px', color: '#6b7280' }}>{o.actual_end?.slice(0, 10) || o.planned_end?.slice(0, 10) || '—'}</td>
-                      <td>
-                        {!['completed','cancelled'].includes(o.status) && (
+                      <td style={{ fontSize: '12px', color: o.overdue ? '#dc2626' : '#6b7280', fontWeight: o.overdue ? 700 : 400 }}>{o.actual_end?.slice(0, 10) || o.planned_end?.slice(0, 10) || '—'}</td>
+                      {sp && <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: '12px' }}>{Number(o.total_cost) ? fmtAED(o.total_cost) : '—'}</td>}
+                      <td onClick={e => e.stopPropagation()}>
+                        {!['completed','cancelled'].includes(o.status) && hasPermission('PROD_ORD', 'edit') && (
                           <select className="form-input" style={{ fontSize: '11px', padding: '3px 6px', width: '130px' }} value="" onChange={e => e.target.value && handleUpdateStatus(o.id, e.target.value)}>
                             <option value="">Update status...</option>
-                            {['released','in_progress','completed','cancelled'].filter(s => s !== o.status).map(s => <option key={s} value={s}>{s.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}</option>)}
+                            {(sp ? NEXT_STATUS[o.status] || [] : ['released','in_progress','completed','cancelled']).filter(s => s !== o.status).map(s => <option key={s} value={s}>{s.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}</option>)}
                           </select>
                         )}
                       </td>
@@ -139,16 +158,17 @@ export default function ProductionPage() {
             <div className="table-container">
               <table className="data-table">
                 <thead>
-                  <tr><th>BOM #</th><th>Finished Product</th><th>Version</th><th>Output Qty</th><th>Components</th><th>Status</th></tr>
+                  <tr><th>BOM #</th><th>Finished Product</th><th>Version</th><th>Output Qty</th><th>Components</th>{sp && <th>Cost / unit</th>}<th>Status</th></tr>
                 </thead>
                 <tbody>
                   {boms.map(b => (
-                    <tr key={b.id}>
+                    <tr key={b.id} onClick={() => sp && setOpenBOM(b.id)} style={sp ? { cursor: 'pointer' } : undefined}>
                       <td><span style={{ fontFamily: 'monospace', fontSize: '12px', fontWeight: 700 }}>{b.bom_number}</span></td>
                       <td style={{ fontWeight: 500 }}>{b.product_name}</td>
                       <td style={{ fontFamily: 'monospace', fontSize: '12px' }}>v{b.bom_version}</td>
                       <td style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: '12px' }}>{parseFloat(b.quantity || 1).toFixed(2)}</td>
                       <td style={{ textAlign: 'center', fontFamily: 'monospace', fontSize: '12px' }}>{b.component_count || 0}</td>
+                      {sp && <td style={{ textAlign: 'right', fontFamily: 'monospace', fontSize: '12px' }}>{fmtAED(b.unit_cost)}</td>}
                       <td><span className={`badge ${b.status === 'active' ? 'badge-green' : b.status === 'obsolete' ? 'badge-red' : 'badge-gray'}`}>{b.status}</span></td>
                     </tr>
                   ))}
@@ -183,9 +203,23 @@ export default function ProductionPage() {
                   <label className="form-label">BOM (optional)</label>
                   <select className="form-input" value={form.bom_id || ''} onChange={e => setForm(p => ({ ...p, bom_id: e.target.value }))}>
                     <option value="">Use default BOM</option>
-                    {boms.map(b => <option key={b.id} value={b.id}>{b.bom_number} — {b.product_name} v{b.bom_version}</option>)}
+                    {boms.filter(b => !form.product_id || String(b.product_id) === String(form.product_id)).filter(b => b.status !== 'obsolete').map(b => <option key={b.id} value={b.id}>{b.bom_number} — {b.product_name} v{b.bom_version}</option>)}
                   </select>
                 </div>
+                {sp && (
+                  <div className="form-group">
+                    <label className="form-label">Warehouse (materials out, goods in)</label>
+                    <select className="form-input" value={form.warehouse_id || ''} onChange={e => setForm(p => ({ ...p, warehouse_id: e.target.value }))}>
+                      {warehouses.map(w => <option key={w.id} value={w.id}>{w.warehouse_name}</option>)}
+                    </select>
+                  </div>
+                )}
+                {sp && (
+                  <div className="form-group">
+                    <label className="form-label">Project / job reference</label>
+                    <input {...inp('project_ref')} placeholder="e.g. PROJ-0001 Marina Heights" />
+                  </div>
+                )}
                 <div className="form-group">
                   <label className="form-label">Planned Start</label>
                   <input {...inp('planned_start', 'date')} />
@@ -280,6 +314,9 @@ export default function ProductionPage() {
           </div>
         </div>
       )}
+      {openOrder && <OrderDetail id={openOrder} onClose={() => setOpenOrder(null)} />}
+      {openBOM && <BOMDetail id={openBOM} canEdit={hasPermission('PROD_BOM', 'edit')} onClose={() => setOpenBOM(null)} onChanged={loadBOMs} />}
+      {completing && <CompleteOrder order={completing} onClose={() => setCompleting(null)} onDone={() => { setCompleting(null); loadOrders(); }} />}
     </AppLayout>
   );
 }

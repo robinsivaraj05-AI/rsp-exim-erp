@@ -87,6 +87,7 @@ const authLimiter = rateLimit({
 });
 app.use('/api/', limiter);
 app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/microsoft', authLimiter);
 
 // Body parsing
 app.use(express.json({ limit: '10mb' }));

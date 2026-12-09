@@ -4,6 +4,7 @@
     "exclude": [
       "/static/*",
       "/images/*",
+      "/blank.html",
       "*.{png,jpg,jpeg,gif,ico,svg,woff,woff2,ttf,eot,css,js,json,map}"
     ]
   },
@@ -14,7 +15,7 @@
     }
   },
   "globalHeaders": {
-    "X-Frame-Options": "SAMEORIGIN",
+    "Content-Security-Policy": "frame-ancestors 'self' https://jizokuliftsescalatorsllc.sharepoint.com https://teams.microsoft.com https://*.teams.microsoft.com https://*.cloud.microsoft https://*.office.com https://outlook.office.com",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "strict-origin-when-cross-origin"
   },

@@ -77,3 +77,12 @@ export const getProjectInvoicesAPI          = (projId)              => api.get(`
 export const createProjectInvoiceAPI        = (projId, d)           => api.post(`/projects/${projId}/invoices`, d);
 export const updateInvoiceStatusAPI         = (projId, invId, d)    => api.patch(`/projects/${projId}/invoices/${invId}/status`, d);
 export const deleteProjectInvoiceAPI        = (projId, invId)       => api.delete(`/projects/${projId}/invoices/${invId}`);
+
+// ── Installation stages (SharePoint version) ───────────────────────────────────
+export const getMilestonesAPI               = (projId)              => api.get(`/projects/${projId}/milestones`);
+export const addStandardMilestonesAPI       = (projId)              => api.post(`/projects/${projId}/milestones/standard`);
+export const addMilestoneAPI                = (projId, d)           => api.post(`/projects/${projId}/milestones`, d);
+export const updateMilestoneAPI             = (projId, mid, d)      => api.put(`/projects/${projId}/milestones/${mid}`, d);
+export const completeMilestoneAPI           = (projId, mid, d)      => api.patch(`/projects/${projId}/milestones/${mid}/complete`, d);
+export const invoiceMilestoneAPI            = (projId, mid, d)      => api.post(`/projects/${projId}/milestones/${mid}/invoice`, d);
+export const deleteMilestoneAPI             = (projId, mid)         => api.delete(`/projects/${projId}/milestones/${mid}`);

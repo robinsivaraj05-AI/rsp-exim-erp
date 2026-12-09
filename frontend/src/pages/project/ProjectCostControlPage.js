@@ -42,7 +42,8 @@ export default function ProjectCostControlPage({ embedded = false, externalProje
     getProjectsAPI({ limit: 100 }).then(r => {
       const list = r.data.data||[];
       setProjects(list);
-      if (list.length > 0 && !selectedProjectId) setSelectedProjectId(list[0].id.toString());
+      // Keep the project chosen outside (the project list) once it is set
+      if (list.length > 0 && !externalProject?.id) setSelectedProjectId((cur) => cur || list[0].id.toString());
     }).catch(()=>{});
   }, []);
 

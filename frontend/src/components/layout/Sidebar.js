@@ -12,6 +12,7 @@ import {
   Download, Upload, ClipboardCheck, List, Database,
   UserCog, ShieldCheck, BarChart, LayoutGrid,
   Network, GitBranch, Briefcase, Calculator, Zap, Lock, HardHat,
+  Wrench, ArrowUpDown, PhoneCall, CalendarCheck, BadgeCheck, Plane,
   PanelLeftClose, PanelLeftOpen, LogOut
 } from 'lucide-react';
 
@@ -25,6 +26,7 @@ const iconMap = {
   Download, Upload, ClipboardCheck, List, Database,
   UserCog, ShieldCheck, BarChart, LayoutGrid,
   Network, GitBranch, Briefcase, Calculator, Zap, Lock, HardHat,
+  Wrench, ArrowUpDown, PhoneCall, CalendarCheck, BadgeCheck, Plane,
   LogOut
 };
 
@@ -77,6 +79,18 @@ const menuItems = [
       { code: 'LOG_IMP', label: 'All Shipments', icon: 'Ship', path: '/logistics/shipments' },
     ]
   },
+  {
+    // Lift after-sales service: only in the SharePoint version
+    code: 'SERVICE', label: 'Lift Service', icon: 'Wrench', sharePointOnly: true,
+    children: [
+      { code: 'SERVICE',  label: 'Service Dashboard',     icon: 'LayoutDashboard', path: '/service/dashboard' },
+      { code: 'SRV_CALL', label: 'Breakdown Calls',       icon: 'PhoneCall',       path: '/service/calls' },
+      { code: 'SRV_PM',   label: 'Maintenance Visits',    icon: 'CalendarCheck',   path: '/service/visits' },
+      { code: 'SRV_AMC',  label: 'Maintenance Contracts', icon: 'FileText',        path: '/service/contracts' },
+      { code: 'SRV_LIFT', label: 'Lift Register',         icon: 'ArrowUpDown',     path: '/service/lifts' },
+      { code: 'SRV_INSP', label: 'Inspections',           icon: 'BadgeCheck',      path: '/service/inspections' },
+    ]
+  },
 
   { type: 'section', label: 'People & Finance' },
   {
@@ -87,6 +101,7 @@ const menuItems = [
       { code: 'HR_ORG',   label: 'Organization Chart', icon: 'GitBranch',   path: '/hr/org-chart' },
       { code: 'HR_ATT',   label: 'Attendance',         icon: 'Clock',       path: '/hr/attendance' },
       { code: 'HR_LEAVE', label: 'Leave Management',   icon: 'CalendarOff', path: '/hr/leave' },
+      { code: 'HR_VISA',  label: 'Visa Tracking',      icon: 'Plane',       path: '/hr/visa-tracking' },
       { code: 'HR_PAY',   label: 'Payroll',            icon: 'Banknote',    path: '/hr/payroll' },
       { code: 'HR_PAY',   label: 'Final Settlement',   icon: 'LogOut',      path: '/hr/final-settlement' },
     ]
@@ -101,6 +116,16 @@ const menuItems = [
       { code: 'FIN_FXE',  label: 'Fixed Expenses',      icon: 'Receipt',      path: '/finance/fixed-expenses' },
       { code: 'FIN_COA',  label: 'Chart of Accounts',   icon: 'BookOpen',     path: '/finance/accounts' },
       { code: 'FIN_RPT',  label: 'Financial Reports',   icon: 'BarChart2',    path: '/finance/reports' },
+    ]
+  },
+  {
+    // Expense classification: only in the SharePoint version
+    code: 'EXPENSES', label: 'Expenses', icon: 'Receipt', sharePointOnly: true,
+    children: [
+      { code: 'EXP_ENTRY', label: 'Expense Entries',       icon: 'Receipt',      path: '/expenses' },
+      { code: 'EXP_PAY',   label: 'Outstanding & Dues',    icon: 'TrendingDown', path: '/expenses/outstanding' },
+      { code: 'EXP_RPT',   label: 'P&L / Balance Sheet',   icon: 'PieChart',     path: '/expenses/reports' },
+      { code: 'EXP_CAT',   label: 'Expense Classes',       icon: 'BookOpen',     path: '/expenses/categories' },
     ]
   },
   { code: 'ASSET_REG', label: 'Asset Management', icon: 'Landmark', path: '/assets' },
@@ -250,6 +275,8 @@ const MenuItem = ({ item, hasPermission, isSuperAdmin, collapsed, onMobileClose 
             <NavLink
               key={`${child.code}-${i}`}
               to={child.path}
+              // a parent path (/expenses) is active only on itself when its sub-pages are in the menu too
+              end={item.children.some((c) => c.path?.startsWith(`${child.path}/`))}
               className={({ isActive }) => `sidebar-nav-item${isActive ? ' active' : ''}`}
               style={{ paddingLeft: '34px', fontSize: '12.5px', margin: '1px 8px' }}
               onClick={onMobileClose}
@@ -264,11 +291,28 @@ const MenuItem = ({ item, hasPermission, isSuperAdmin, collapsed, onMobileClose 
   );
 };
 
+// Hide section headings whose items are all hidden for this user
+const canSee = (item, hasPermission, isSuperAdmin) => {
+  if (item.superAdminOnly && !isSuperAdmin()) return false;
+  if (item.children) return item.children.some((c) => (!c.superAdminOnly || isSuperAdmin()) && hasPermission(c.code, 'view'));
+  return hasPermission(item.code, 'view');
+};
+const visibleMenu = (items, hasPermission, isSuperAdmin) => items.filter((item, i) => {
+  if (item.type !== 'section') return true;
+  for (let j = i + 1; j < items.length && items[j].type !== 'section'; j++) {
+    if (canSee(items[j], hasPermission, isSuperAdmin)) return true;
+  }
+  return false;
+});
+
 export default function Sidebar({ mobileOpen, onClose, collapsed, onToggleCollapse }) {
   const { hasPermission, isSuperAdmin, user, logout } = useAuth();
   const navigate = useNavigate();
 
-  const handleLogout = async () => { await logout(); navigate('/login'); };
+  const handleLogout = async () => {
+    if (user?.isSharePoint) return; // signed in through SharePoint
+    await logout(); navigate('/login');
+  };
 
   return (
     <>
@@ -324,7 +368,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed, onToggleCollap
 
         {/* Navigation */}
         <nav style={{ padding: '6px 0 100px', flex: 1, overflowY: 'auto', overflowX: 'hidden' }}>
-          {menuItems.map((item, i) => (
+          {visibleMenu(menuItems.filter((m) => !m.sharePointOnly || user?.isSharePoint), hasPermission, isSuperAdmin).map((item, i) => (
             <MenuItem
               key={`${item.code || item.label}-${i}`}
               item={item}
@@ -347,7 +391,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed, onToggleCollap
           {!collapsed && user && (
             <button
               onClick={handleLogout}
-              title="Sign out"
+              title={user?.isSharePoint ? `${user?.email || ''} (signed in through SharePoint)` : 'Sign out'}
               style={{
                 width: '100%', background: 'none', border: 'none', cursor: 'pointer',
                 display: 'flex', alignItems: 'center', gap: '9px',
@@ -381,7 +425,7 @@ export default function Sidebar({ mobileOpen, onClose, collapsed, onToggleCollap
                   {user?.roleName}
                 </div>
               </div>
-              <LogOut size={13} color="rgba(255,255,255,0.25)" style={{ flexShrink: 0 }} />
+              {!user?.isSharePoint && <LogOut size={13} color="rgba(255,255,255,0.25)" style={{ flexShrink: 0 }} />}
             </button>
           )}
 
