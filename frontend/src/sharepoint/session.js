@@ -31,7 +31,7 @@ import { nowIso } from './core';
 const ALL = { view: true, create: true, edit: true, delete: true, approve: true, export: true };
 const WORK = { view: true, create: true, edit: true, delete: false, approve: true, export: true };
 const VIEW = { view: true, create: false, edit: false, delete: false, approve: false, export: true };
-const HR_MODULES = ['HR', 'HR_EMP', 'HR_ORG', 'HR_ATT', 'HR_LEAVE', 'HR_PAY'];
+const HR_MODULES = ['HR', 'HR_EMP', 'HR_ORG', 'HR_ATT', 'HR_LEAVE', 'HR_PAY', 'HR_VISA'];
 const PURCHASE_MODULES = ['PURCHASE', 'SUPPLIER', 'PUR_REQ', 'PUR_PO', 'PUR_GRN', 'PUR_INV'];
 const INVENTORY_MODULES = ['INVENTORY', 'INV_PROD', 'INV_STK', 'INV_WHSE'];
 const FINANCE_MODULES = ['FINANCE', 'FIN_CASH', 'FIN_JV', 'FIN_AP', 'FIN_AR', 'FIN_FXE', 'FIN_COA', 'FIN_RPT'];

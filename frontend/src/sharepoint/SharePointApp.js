@@ -37,6 +37,7 @@ import ProjectManagementPage from '../pages/project/ProjectManagementPage';
 import CompanySettingsPage from '../pages/settings/CompanySettingsPage';
 import ProductionPage from '../pages/production/ProductionPage';
 import AssetPage from '../pages/assets/AssetPage';
+import VisaTrackingPage from '../pages/hr/VisaTrackingPage';
 import ExpensesPage from '../pages/expenses/ExpensesPage';
 import OutstandingPage from '../pages/expenses/OutstandingPage';
 import ExpenseReportsPage from '../pages/expenses/ExpenseReportsPage';
@@ -124,8 +125,8 @@ function NoAccess({ user }) {
       You are signed in as <b>{user.email}</b>. Ask the site owner to add you to one of these groups in
       {' '}<i>Site settings → People and groups</i>, then reload this page:
       <ul style={{ margin: '8px 0 0 18px', padding: 0 }}>
-        <li><b>{GROUPS.managers}</b>: HR &amp; Payroll</li>
-        <li><b>{GROUPS.staff}</b>: HR without payroll</li>
+        <li><b>{GROUPS.managers}</b>: HR &amp; Payroll, visa tracking with the contract salary</li>
+        <li><b>{GROUPS.staff}</b>: HR without payroll; visa tracking without the contract salary</li>
         <li><b>{GROUPS.purchase}</b>: suppliers, purchase requests and orders, supplier invoices</li>
         <li><b>{GROUPS.stores}</b>: products, stock, warehouses, goods receipts</li>
         <li><b>{GROUPS.finance}</b>: accounts, journals, cash &amp; bank, fixed expenses, reports, supplier and sales invoices</li>
@@ -159,6 +160,7 @@ const erpRoutes = [
   ['/hr/attendance', AttendancePage, 'HR_ATT'], ['/hr/leave', LeavePage, 'HR_LEAVE'], ['/hr/payroll', PayrollPage, 'HR_PAY'],
   ['/hr/harmonogram', HarmonogramPage, 'HR_EMP'], ['/hr/org-structure', OrgStructurePage, 'HR_ORG'],
   ['/hr/org-chart', OrgChartPage, 'HR_ORG'], ['/hr/final-settlement', FinalSettlementPage, 'HR_PAY'],
+  ['/hr/visa-tracking', VisaTrackingPage, 'HR_VISA'],
   ['/suppliers', SuppliersPage, 'SUPPLIER'], ['/purchase/rfq', PurchaseRFQPage, 'PUR_REQ'],
   ['/purchase/requests', PurchaseRequestsPage, 'PUR_REQ'], ['/purchase/orders', PurchaseOrdersPage, 'PUR_PO'],
   ['/purchase/invoices', APInvoicesPage, 'PUR_INV'], ['/purchase/payments', APInvoicesPage, 'PUR_INV'],

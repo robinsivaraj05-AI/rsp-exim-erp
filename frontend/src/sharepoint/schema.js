@@ -47,6 +47,7 @@
 // ============================================================
 
 import { CATEGORY_SEED } from './expenseClasses';
+import { stepColumns } from './visaSteps';
 
 export const LIST_PREFIX = 'ERP ';
 
@@ -135,6 +136,25 @@ const T = {
   // Names, designations and daily cost rates of employees, without the
   // salary breakdown. The ERP keeps it in step with the employee list; it is
   // what Projects uses for manpower costing.
+  // Visa tracking for new hires (new in 2.10). The contract salary is kept in
+  // a separate list that only payroll users can open.
+  visa_trackers: {
+    title: 'Visa Tracking', access: 'hr',
+    cols: {
+      file_no: 't', record_date: 'd', visa_year: 'num', sl_no: 'num', employee_id: 'num',
+      full_name: 't', passport_no: 't', nationality: 't', job_title: 't', visa_type: 't', status: 't',
+      ...stepColumns(), step_notes: 'n', remarks: 'n', completed_at: 'dt', status_reason: 't',
+      created_by: 'num', created_by_name: 't', created_at: 'dt', updated_by: 'num', updated_by_name: 't', updated_at: 'dt',
+    },
+    index: ['visa_year', 'status', 'passport_no', 'employee_id'],
+    defaults: { status: 'in_progress' },
+  },
+  visa_tracker_salaries: {
+    title: 'Visa Tracking Contract Salary', access: 'payroll',
+    cols: { tracker_id: 'num', basic_contract: 'num', allowance_contract: 'num', updated_by: 'num', updated_at: 'dt' },
+    index: ['tracker_id'],
+    defaults: {},
+  },
   staff_directory: {
     title: 'Staff Directory', access: 'hr', readers: ['projects', 'service', 'expenses'],
     cols: {
@@ -1155,7 +1175,7 @@ export const SEED = {
       ['PROD_CODE', 'PRD'], ['WH', 'WH'], ['MOV', 'MOV'], ['ISS', 'ISS'], ['ADJ', 'ADJ'],
       ['JOURNAL_ENTRY', 'JV'], ['PAYMENT_VOUCHER', 'PV'], ['RECEIPT_VOUCHER', 'RV'], ['BANK_TXN', 'BT'], ['FIXED_ASSET', 'FA'],
       ['CUST', 'CST'], ['LEAD', 'LEAD'], ['SQ', 'SQ'], ['SO', 'SO'], ['SINV', 'INV'], ['RCPT', 'RCP'],
-      ['SHP', 'SHP'], ['LIFT', 'LFT'], ['AMC', 'AMC'], ['CALL', 'CALL'], ['PMV', 'PM'], ['BOM', 'BOM'], ['MFG', 'MFG'], ['EXPENSE', 'EXV'], ['EXPENSE_PAY', 'EPY'],
+      ['SHP', 'SHP'], ['LIFT', 'LFT'], ['AMC', 'AMC'], ['CALL', 'CALL'], ['PMV', 'PM'], ['BOM', 'BOM'], ['MFG', 'MFG'], ['EXPENSE', 'EXV'], ['EXPENSE_PAY', 'EPY'], ['VISA', 'VT'],
     ].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 5 })),
     // Projects use 4 digits, as in the server version (PROJ-0001)
     ...[['PROJ', 'PROJ'], ['PEST', 'EST'], ['PQUOT', 'PQ']].map(([doc_type, prefix]) => ({ doc_type, prefix, padding_length: 4 })),

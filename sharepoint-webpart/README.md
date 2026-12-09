@@ -1,4 +1,4 @@
-# RSP EXIM ERP — SharePoint web part (version 2.9.1)
+# RSP EXIM ERP — SharePoint web part (version 2.10)
 
 The ERP now runs **inside SharePoint itself**. You don't need Azure, a server or a separate database:
 
@@ -12,7 +12,7 @@ The ERP now runs **inside SharePoint itself**. You don't need Azure, a server or
 | Who can do what | SharePoint groups `ERP HR Managers`, `ERP HR Staff`, `ERP Purchase`, `ERP Stores`, `ERP Finance`, `ERP Sales`, `ERP Logistics`, `ERP Projects`, `ERP Service`, `ERP Production`, `ERP Assets` and `ERP Expenses` |
 
 **Modules in SharePoint so far:**
-- **HR & Payroll:** employees and profiles, org structure and org chart, attendance, leave, the harmonogram, payroll and final settlement.
+- **HR & Payroll:** employees and profiles, org structure and org chart, attendance, leave, the harmonogram, payroll and final settlement; visa tracking for new hires (SharePoint version only).
 - **Purchase:** suppliers, RFQs, purchase requests, purchase orders with approval, goods receipts (GRN) with quality check, supplier invoices and payments.
 - **Inventory:** products, warehouses, stock movements, stock balances, and issue slips with returns.
 - **Finance:** chart of accounts, journal entries (post and reverse), cash & bank with payment and receipt vouchers, accounts payable, fixed expenses, and financial reports (profit & loss, balance sheet, trial balance).
@@ -27,7 +27,7 @@ The ERP now runs **inside SharePoint itself**. You don't need Azure, a server or
 
 ## 1. Install or update the app (SharePoint administrator)
 
-1. Get the package `rsp-exim-erp-sharepoint.sppkg`, version **2.9.1.0**. Build it as described below, or use the one provided.
+1. Get the package `rsp-exim-erp-sharepoint.sppkg`, version **2.10.0.0**. Build it as described below, or use the one provided.
 2. In the **SharePoint admin center**, go to **More features → Apps → Open → Upload**. Choose the file, and **replace** the existing app if asked.
    SharePoint matches apps by **file name**: give the new file exactly the same name as the one already uploaded. Otherwise it is added as a second, "not valid" copy. If that happens, delete the copy and upload again with the right name.
 3. Tick **"Enable this app and add it to all sites"**, then click **Enable app**.
@@ -63,6 +63,8 @@ Setup is safe to run again, and existing data is kept. After installing a newer 
   - Asset lists are open to **ERP Assets**, **ERP Finance** and site owners. ERP Assets may read (not change) suppliers, but not the ledger: posting depreciation and disposals is done by ERP Finance.
   - Expense lists (**ERP Expense Entries**, **ERP Expense Payments**, **ERP Expense Audit Trail**) are open to **ERP Expenses**, **ERP Projects**, **ERP Finance** and site owners; **ERP Expense Categories** can be changed by Finance only. ERP Expenses may read (not change) suppliers, customers, projects, project site expenses and the staff directory, but not the ledger or bank accounts: approving, posting and paying is done by ERP Finance.
 
+> **Updating from version 2.9:** after uploading 2.10, a site owner must open the ERP page once and click **Set up ERP lists** again, because the visa tracking lists are new. All existing data is kept. Setup adds **ERP Visa Tracking** (open to ERP HR Managers and ERP HR Staff), **ERP Visa Tracking Contract Salary** (ERP HR Managers only) and the number VT-…. Nobody needs to be added to a new group: the HR groups get the new screen under **Human Resources → Visa Tracking**.
+
 > **Updating from version 2.9.0:** upload 2.9.1 and replace; nothing else to do. Pop-up forms (for example *New Customer*) now fit inside the ERP area of the page, so their top and their Save / Cancel buttons are no longer cut off when the SharePoint header is above the ERP; a long form scrolls inside the pop-up.
 
 > **Updating from version 2.8:** after uploading 2.9, a site owner must open the ERP page once and click **Set up ERP lists** again, because the expense lists are new. All existing data is kept. Setup adds **ERP Expense Categories** (the 8 classes and 41 sub-categories), **ERP Expense Entries**, **ERP Expense Payments** and **ERP Expense Audit Trail**, the **ERP Expenses** group, 33 new ledger accounts (direct project costs 55xx, employee 67xx, HSE 68xx, training 69xx, vehicle 695x, software 6280, corporate tax 2143 / 6990, employee reimbursements 2134, credit card 2170) and the numbers EXV-… and EPY-…. Existing accounts are not changed. Then add the people who enter expenses (site engineers, admin, drivers, storekeepers) to **ERP Expenses**. ERP Finance has full access; ERP Projects can enter expenses for their projects.
@@ -81,8 +83,8 @@ Go to **Site settings → People and groups** and add people to one of these gro
 
 | Group | Can use |
 |---|---|
-| **ERP HR Managers** | All of HR, including payroll, salary, expenses and final settlement |
-| **ERP HR Staff** | Employees, org chart, attendance and leave. No payroll or salary |
+| **ERP HR Managers** | All of HR, including payroll, salary, expenses and final settlement, and visa tracking with the contract salary |
+| **ERP HR Staff** | Employees, org chart, attendance, leave and visa tracking (without the contract salary). No payroll or salary |
 | **ERP Purchase** | Suppliers, RFQs, purchase requests and orders (including approval), goods receipts, supplier invoices and payments; products. Stock and warehouses read-only |
 | **ERP Stores** | Products, warehouses, stock movements, issue slips, goods receipts. The other purchase screens and Production read-only |
 | **ERP Finance** | All of Finance: chart of accounts, journal entries, cash & bank, vouchers, fixed expenses, financial reports; supplier invoices and payments (Accounts Payable); sales invoices and customer receipts (Accounts Receivable). Asset Management in full (posting depreciation and disposals). Expenses in full: approve and post, pay, void, the monthly reports (P&L, Balance Sheet, project profitability) and the expense classes. Projects, Production and Lift Service read-only; may raise the invoices for maintenance contract periods and chargeable calls. Purchase orders, receipts, suppliers, products, customers and sales orders read-only. No HR or payroll |
@@ -158,6 +160,17 @@ Anyone else sees "You don't have access to the ERP yet".
   - Technicians are picked from the **ERP Staff Directory** (names only).
 - **Project manpower cost** uses each employee's daily cost rate = monthly gross (basic + allowances) ÷ 26, as in the server version: allocation cost = daily rate ÷ 8 × (hours + overtime × 1.5). The rate is kept in the **ERP Staff Directory** list, which the ERP updates whenever an employee is saved.
 - **Project invoices** are progress claims on the project, as in the server version; they are not posted to Accounts Receivable. Record the receipt in Cash & Bank when the customer pays.
+- **Visa Tracking** (menu **Human Resources → Visa Tracking**, SharePoint version only):
+  - One record per person brought on the company visa, laid out like the HR tracking sheet: Date / Year, SL, Name, Passport, Nationality, Job, Basic-Contract, Allowance-Contract, Status, then the steps: Cancellation Document, JIZOKU Offer, MOHRE Offer, Labour Fee, Entry Permit, Workman Compensation, Air Ticket, Entry Date, Welcome Kit, Advance, Medical, MOHRE Training, ILOE, EID Biometric, Contract Submission, EID Status, Safety Induction-JIZOKU and Medical Insurance.
+  - The **SL** number restarts at 1 every year (by the record's date); each record also gets a file number VT-00001, VT-00002, …
+  - **Each step** is pending, in progress, done or N/A, with its date. Steps with a cost (labour fee, entry permit, workman compensation, air ticket, advance, medical, ILOE, medical insurance) take the amount; MOHRE offer, entry permit, EID and medical insurance take their reference number; every step can have a note. Click a cell in the table to update one step, or click the name to edit the whole record with all its steps (handy for typing in records from the old sheet). A step marked done without a date gets today's date; done dates cannot be in the future.
+  - **New visa or transfer:** a new visa (from abroad) has no cancellation document, so that step starts as N/A; a transfer from another UAE employer needs it.
+  - **Status:** a record completes by itself when every step is done or N/A, and goes back to in progress if a step is reopened. *On hold* and *Cancelled* are set by hand with a reason. A passport can only have one open record (a cancelled one doesn't count).
+  - **Warnings:** an entry permit is valid 60 days: when it has been issued and there is no entry date, the record is flagged from 15 days before it expires, and shows as expired after.
+  - The top of the screen counts records in progress, awaiting entry, waiting for the Emirates ID, with warnings, on hold and completed, and the total visa costs; *Open records waiting on* shows how many open records are waiting on each step (click one to list them). Filter by year, status and a search on name, passport, nationality, job or EID number.
+  - **Excel** downloads the list as it is filtered, with the same columns as the sheet (a CSV file that opens in Excel).
+  - Link a record to an employee to fill in the name, passport, nationality and job (and the contract salary for HR Managers). When the Emirates ID is received with its number and the employee has none yet, the number is copied to the employee.
+  - The **contract salary** is kept in a separate list that only ERP HR Managers and site owners can open: ERP HR Staff see and work the records without the salary columns.
 - **Fixed Expenses** shows employee salaries only to people who may see payroll (site owners, ERP HR Managers). For ERP Finance the salary figures show 0.
 - **"Raised by" / "Issued to" lists:** HR users see employees. Purchase and Stores users see the people who have opened the ERP, because the employee list contains salaries.
 - **Rules corrected compared with the server version:**

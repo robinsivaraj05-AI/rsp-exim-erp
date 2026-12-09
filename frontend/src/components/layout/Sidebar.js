@@ -12,7 +12,7 @@ import {
   Download, Upload, ClipboardCheck, List, Database,
   UserCog, ShieldCheck, BarChart, LayoutGrid,
   Network, GitBranch, Briefcase, Calculator, Zap, Lock, HardHat,
-  Wrench, ArrowUpDown, PhoneCall, CalendarCheck, BadgeCheck,
+  Wrench, ArrowUpDown, PhoneCall, CalendarCheck, BadgeCheck, Plane,
   PanelLeftClose, PanelLeftOpen, LogOut
 } from 'lucide-react';
 
@@ -26,7 +26,7 @@ const iconMap = {
   Download, Upload, ClipboardCheck, List, Database,
   UserCog, ShieldCheck, BarChart, LayoutGrid,
   Network, GitBranch, Briefcase, Calculator, Zap, Lock, HardHat,
-  Wrench, ArrowUpDown, PhoneCall, CalendarCheck, BadgeCheck,
+  Wrench, ArrowUpDown, PhoneCall, CalendarCheck, BadgeCheck, Plane,
   LogOut
 };
 
@@ -101,6 +101,7 @@ const menuItems = [
       { code: 'HR_ORG',   label: 'Organization Chart', icon: 'GitBranch',   path: '/hr/org-chart' },
       { code: 'HR_ATT',   label: 'Attendance',         icon: 'Clock',       path: '/hr/attendance' },
       { code: 'HR_LEAVE', label: 'Leave Management',   icon: 'CalendarOff', path: '/hr/leave' },
+      { code: 'HR_VISA',  label: 'Visa Tracking',      icon: 'Plane',       path: '/hr/visa-tracking' },
       { code: 'HR_PAY',   label: 'Payroll',            icon: 'Banknote',    path: '/hr/payroll' },
       { code: 'HR_PAY',   label: 'Final Settlement',   icon: 'LogOut',      path: '/hr/final-settlement' },
     ]

@@ -11,6 +11,7 @@ import production from './handlers/production';
 import assets, { accountCodes } from './handlers/assets';
 import { writeJournal, accountIdByCode } from './handlers/ledger';
 import expenses from './handlers/expenses';
+import visa from './handlers/visa';
 import { addMovement } from './handlers/stock';
 import { today, addDays } from './core';
 
@@ -51,6 +52,7 @@ export async function seedDemoData(db) {
   await seedServiceDemo(db);
   await seedAssetsDemo(db);
   await seedExpensesDemo(db);
+  await seedVisaDemo(db);
 }
 
 // Suppliers, products, an approved and received order, and an issue slip,
@@ -481,4 +483,37 @@ export async function seedExpensesDemo(db) {
   // Waiting for Finance, and a draft
   await add('ADM-STAT', { expense_date: day(0, 6), description: 'Printer toner and paper', amount: 620, vat_amount: vat(620), payee_name: 'Office Mart', payment_mode: 'petty_cash' }, { post: false });
   await add('ADM-SW', { expense_date: day(0, 7), description: 'CAD software subscription (annual)', amount: 5400, vat_amount: vat(5400), payee_name: 'Software reseller', invoice_no: 'SW-2026-12', payment_mode: 'credit_card' }, { post: false });
+}
+
+// Visa tracking: new hires at different stages
+export async function seedVisaDemo(db) {
+  const user = { id: 1, username: 'owner@example.com', fullName: 'Site owner', roleCode: 'SUPER_ADMIN' };
+  const t = today();
+  const ago = (n) => addDays(t, -n);
+  const add = async (f, steps) => {
+    const r = await visa.create({ db, user, body: f });
+    for (const [key, v] of steps) await visa.updateStep({ db, user, params: { id: r.data.id, key }, body: v });
+    return r.data.id;
+  };
+  const done = (n, extra = {}) => ({ status: 'done', date: ago(n), ...extra });
+  const full = (base) => [
+    ['jizoku_offer', done(base)], ['mohre_offer', done(base - 2, { ref: 'MB2207781' })], ['labour_fee', done(base - 3, { amount: 3450 })],
+    ['entry_permit', done(base - 8, { amount: 1150, ref: '201/2026/7/118842' })], ['workman_comp', done(base - 9, { amount: 220 })],
+    ['air_ticket', done(base - 10, { amount: 1350 })], ['entry', done(base - 14)], ['welcome_kit', done(base - 14)], ['advance', done(base - 15, { amount: 500 })],
+    ['medical', done(base - 17, { amount: 320 })], ['mohre_training', done(base - 18)], ['iloe', done(base - 18, { amount: 60 })],
+    ['eid_biometric', done(base - 20)], ['contract_sub', done(base - 21)], ['eid_status', done(base - 30, { ref: '784-1994-5521873-2' })],
+    ['safety_induction', done(base - 15)], ['medical_ins', done(base - 16, { amount: 950, ref: 'ORI-HC-55120' })],
+  ];
+  await add({ record_date: ago(80), full_name: 'Arun Prakash', passport_no: 'Z5521873', nationality: 'India', job_title: 'Lift Technician', basic_contract: 2200, allowance_contract: 1300 }, full(78));
+  await add({ record_date: ago(45), full_name: 'Mark Anthony Reyes', passport_no: 'P8812045A', nationality: 'Philippines', job_title: 'Escalator Technician', basic_contract: 2500, allowance_contract: 1500 },
+    full(43).slice(0, 12).concat([['eid_biometric', done(5)], ['eid_status', { status: 'in_progress', date: ago(4) }]]));
+  await add({ record_date: ago(60), full_name: 'Imran Shah', passport_no: 'AB4410982', nationality: 'Pakistan', job_title: 'Helper', basic_contract: 1200, allowance_contract: 600 },
+    [['jizoku_offer', done(58)], ['mohre_offer', done(56, { ref: 'MB2207102' })], ['labour_fee', done(55, { amount: 3450 })], ['entry_permit', done(48, { amount: 1150, ref: '201/2026/7/101935' })], ['workman_comp', done(47, { amount: 220 })], ['air_ticket', { status: 'in_progress', date: ago(3) }]]);
+  await add({ record_date: ago(12), full_name: 'Prakash Thapa', passport_no: 'PA0981123', nationality: 'Nepal', job_title: 'Welder', basic_contract: 1500, allowance_contract: 700 },
+    [['jizoku_offer', done(11)], ['mohre_offer', { status: 'in_progress', date: ago(9) }]]);
+  await add({ record_date: ago(20), visa_type: 'transfer', full_name: 'Samir Haddad', passport_no: 'N0045218', nationality: 'Jordan', job_title: 'Site Engineer', basic_contract: 7000, allowance_contract: 4500 },
+    [['cancel_doc', { status: 'in_progress', date: ago(18) }], ['jizoku_offer', done(19)]]);
+  const held = await add({ record_date: ago(30), full_name: 'Kofi Mensah', passport_no: 'G2219034', nationality: 'Ghana', job_title: 'Driver', basic_contract: 1800, allowance_contract: 800 },
+    [['jizoku_offer', done(29)], ['mohre_offer', done(27, { ref: 'MB2207333' })]]);
+  await visa.update({ db, user, params: { id: held }, body: { status: 'on_hold', status_reason: 'Waiting for the candidate\'s police clearance' } });
 }

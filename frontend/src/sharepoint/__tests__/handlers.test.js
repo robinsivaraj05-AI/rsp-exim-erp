@@ -1390,3 +1390,91 @@ test('preview demo data: expenses', async () => {
   const monthly = (await fcall2('GET', '/expenses/reports/monthly', { query: { year: today().slice(0, 4) } })).body.data;
   expect(monthly.classes.find((c) => c.code === 'ADMIN').total).toBeGreaterThan(0);
 });
+
+// ── Visa tracking ────────────────────────────────────────────────────────────
+test('visa tracking: SL per year, passport duplicates, steps, auto completion, salary for payroll only', async () => {
+  const d = today();
+  const yr = Number(d.slice(0, 4));
+  expect((await call('POST', '/hr/visa-tracking', { body: { full_name: 'Ravi Kumar' } })).status).toBe(400);
+  const a = await call('POST', '/hr/visa-tracking', { body: { full_name: 'Ravi Kumar', passport_no: 'p 1234567', nationality: 'India', job_title: 'Lift Technician', basic_contract: 2500, allowance_contract: 1000 } });
+  expect(a.status).toBe(201);
+  expect(a.body.data).toMatchObject({ file_no: 'VT-00001', sl_no: 1, visa_year: yr });
+  const b = await call('POST', '/hr/visa-tracking', { body: { full_name: 'Joel Cruz', passport_no: 'P7654321', visa_type: 'transfer' } });
+  expect(b.body.data.sl_no).toBe(2);
+  // Same passport while the first record is open
+  const dup = await call('POST', '/hr/visa-tracking', { body: { full_name: 'Ravi K', passport_no: 'P1234567' } });
+  expect(dup.status).toBe(409);
+  expect(dup.body.message).toMatch(/VT-00001/);
+
+  // A new visa has no cancellation document; a transfer does
+  const one = (await call('GET', `/hr/visa-tracking/${a.body.data.id}`)).body.data;
+  expect(one.steps.find((s) => s.key === 'cancel_doc').status).toBe('na');
+  expect(one).toMatchObject({ basic_contract: 2500, allowance_contract: 1000, steps_done: 0, steps_total: 17, next_step: 'JIZOKU Offer' });
+  const two = (await call('GET', `/hr/visa-tracking/${b.body.data.id}`)).body.data;
+  expect(two.steps_total).toBe(18);
+
+  // HR Staff work the steps but do not see the contract salary
+  const id = a.body.data.id;
+  const step = (key, body, user = staff) => call('PATCH', `/hr/visa-tracking/${id}/steps/${key}`, { body, user });
+  expect((await step('entry', { status: 'done' })).status).toBe(400);
+  expect((await step('labour_fee', { status: 'done', date: '2999-01-01' })).status).toBe(400);
+  expect((await step('labour_fee', { status: 'done', amount: -5 })).status).toBe(400);
+  const fee = await step('labour_fee', { status: 'done', amount: 3450, note: 'Paid by card' });
+  expect(fee.status).toBe(200);
+  expect(fee.body.message).toBe('Ravi Kumar: Labour Fee paid');
+  const asStaff = (await call('GET', '/hr/visa-tracking', { user: staff })).body;
+  expect(asStaff.sees_salary).toBe(false);
+  expect(asStaff.data.find((r) => r.id === id)).toMatchObject({ basic_contract: null, cost_total: 3450 });
+  expect(asStaff.data.find((r) => r.id === id).steps.find((s) => s.key === 'labour_fee')).toMatchObject({ status: 'done', date: d, amount: 3450, note: 'Paid by card' });
+  expect((await call('PUT', `/hr/visa-tracking/${id}`, { body: { basic_contract: 9999 }, user: staff })).status).toBe(200);
+  expect((await db.all('visa_tracker_salaries'))[0].basic_contract).toBe(2500);
+  expect((await call('GET', '/hr/visa-tracking', { user: fin })).status).toBe(403);
+
+  // Entry permit issued 50 days ago without entry: flagged
+  const issued = new Date(`${d}T00:00:00`); issued.setDate(issued.getDate() - 50);
+  const iso = `${issued.getFullYear()}-${String(issued.getMonth() + 1).padStart(2, '0')}-${String(issued.getDate()).padStart(2, '0')}`;
+  await step('entry_permit', { status: 'done', date: iso, ref: 'EP-778', amount: 1200 });
+  let list = (await call('GET', '/hr/visa-tracking')).body;
+  expect(list.data.find((r) => r.id === id).alerts[0]).toBe('Entry permit expires in 10 day(s)');
+  expect(list.summary).toMatchObject({ total: 2, in_progress: 2, alerts: 1, awaiting_entry: 1 });
+
+  // Employee link: the Emirates ID number is copied to the employee
+  const emp = await addEmployee({ full_name: 'Ravi Kumar' });
+  await call('PUT', `/hr/visa-tracking/${id}`, { body: { employee_id: emp.id } });
+  // Every step done or N/A completes the record; reopening one puts it back
+  for (const s of one.steps.filter((x) => x.status !== 'na' && !['labour_fee', 'entry_permit'].includes(x.key))) {
+    const r = await step(s.key, { status: s.key === 'welcome_kit' ? 'na' : 'done', date: d, ...(s.key === 'eid_status' ? { ref: '784-1990-1234567-1' } : {}) });
+    expect(r.status).toBe(200);
+  }
+  let rec = (await call('GET', `/hr/visa-tracking/${id}`)).body.data;
+  expect(rec).toMatchObject({ status: 'completed', progress: 100, alerts: [] });
+  expect(rec.completed_at).toBeTruthy();
+  expect((await db.get('employees', emp.id)).emirates_id).toBe('784-1990-1234567-1');
+  await step('medical_ins', { status: 'in_progress' });
+  rec = (await call('GET', `/hr/visa-tracking/${id}`)).body.data;
+  expect(rec).toMatchObject({ status: 'in_progress', next_step: 'Medical Insurance', completed_at: null });
+
+  // On hold / cancelled need a reason; a cancelled record frees the passport
+  expect((await call('PUT', `/hr/visa-tracking/${b.body.data.id}`, { body: { status: 'cancelled' } })).status).toBe(400);
+  expect((await call('PUT', `/hr/visa-tracking/${b.body.data.id}`, { body: { status: 'cancelled', status_reason: 'Candidate declined' } })).status).toBe(200);
+  expect((await call('PATCH', `/hr/visa-tracking/${b.body.data.id}/steps/medical`, { body: { status: 'done' } })).status).toBe(400);
+  expect((await call('POST', '/hr/visa-tracking', { body: { full_name: 'Joel Cruz', passport_no: 'P7654321' } })).status).toBe(201);
+  // Filters
+  list = (await call('GET', '/hr/visa-tracking', { query: { step: 'medical_ins' } })).body;
+  expect(list.data.map((r) => r.full_name)).toEqual(['Ravi Kumar', 'Joel Cruz']);
+  list = (await call('GET', '/hr/visa-tracking', { query: { status: 'cancelled' } })).body;
+  expect(list.data).toHaveLength(1);
+  expect(list.summary.pending_by_step.find((s) => s.key === 'jizoku_offer').count).toBe(1);
+  // Delete (with its salary row)
+  expect((await call('DELETE', `/hr/visa-tracking/${id}`)).status).toBe(200);
+  expect(await db.all('visa_tracker_salaries')).toHaveLength(0);
+});
+
+test('preview demo data: visa tracking', async () => {
+  const { seedDemoData } = require('../demoData');
+  await seedDemoData(db);
+  const all = (await call('GET', '/hr/visa-tracking', { query: { status: '' } })).body;
+  expect(all.data).toHaveLength(6);
+  expect(all.summary).toMatchObject({ completed: 1, on_hold: 1, alerts: 1, eid_pending: 1 });
+  expect(all.data.find((r) => r.full_name === 'Imran Shah').alerts[0]).toMatch(/Entry permit expires in 12 day/);
+});

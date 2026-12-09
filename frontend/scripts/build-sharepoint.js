@@ -131,6 +131,7 @@ async function main() {
   var who = new URLSearchParams(location.search).get('as');
   var users = {
     owner: { id: 1, name: 'Robin Owner', email: 'owner@example.com', isOwner: true, groups: [] },
+    manager: { id: 15, name: 'Hana Manager', email: 'hr@example.com', isOwner: false, groups: ['ERP HR Managers'] },
     staff: { id: 2, name: 'Sam Staff', email: 'staff@example.com', isOwner: false, groups: ['ERP HR Staff'] },
     purchase: { id: 4, name: 'Priya Purchase', email: 'purchase@example.com', isOwner: false, groups: ['ERP Purchase'] },
     stores: { id: 5, name: 'Sanjay Stores', email: 'stores@example.com', isOwner: false, groups: ['ERP Stores'] },

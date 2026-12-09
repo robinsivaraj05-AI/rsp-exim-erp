@@ -19,6 +19,7 @@ import service from './handlers/service';
 import production from './handlers/production';
 import assets from './handlers/assets';
 import expenses from './handlers/expenses';
+import visa from './handlers/visa';
 import { HttpError } from './core';
 
 const R = [
@@ -30,6 +31,13 @@ const R = [
   ['GET', '/hr/employees/documents/expiring', 'HR_EMP', 'view', profile.getExpiringDocuments],
   ['GET', '/hr/employees/:id', 'HR_EMP', 'view', hr.getEmployeeById],
   ['PUT', '/hr/employees/:id', 'HR_EMP', 'edit', hr.updateEmployee],
+  ['GET', '/hr/visa-tracking/lookups', 'HR_VISA', 'view', visa.getLookups],
+  ['GET', '/hr/visa-tracking', 'HR_VISA', 'view', visa.getList],
+  ['POST', '/hr/visa-tracking', 'HR_VISA', 'create', visa.create],
+  ['GET', '/hr/visa-tracking/:id', 'HR_VISA', 'view', visa.getOne],
+  ['PUT', '/hr/visa-tracking/:id', 'HR_VISA', 'edit', visa.update],
+  ['PATCH', '/hr/visa-tracking/:id/steps/:key', 'HR_VISA', 'edit', visa.updateStep],
+  ['DELETE', '/hr/visa-tracking/:id', 'HR_VISA', 'delete', visa.remove],
   ['GET', '/hr/leave', 'HR_LEAVE', 'view', hr.getLeaveRequests],
   ['POST', '/hr/leave', 'HR_LEAVE', 'create', hr.createLeaveRequest],
   ['PATCH', '/hr/leave/:id', 'HR_LEAVE', 'edit', hr.editLeaveRequest],
